@@ -19,14 +19,11 @@ RUN mkdir -p /opt/forge/telemetry-state && chown forge:forge /opt/forge/telemetr
 # Read-only signed observation mount point (parent dir for observation.json).
 # Owned by forge; the observation file itself is mounted read-only at runtime.
 RUN mkdir -p /opt/forge/telemetry/observation && chown forge:forge /opt/forge/telemetry/observation
-COPY services/docker-entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
 LABEL org.opencontainers.image.revision="0f942f8c51908bb526e2d0672957ec44797db205" \
       org.opencontainers.image.source="https://github.com/OJU-Video-Forge/OJU-Video-Forge" \
       org.opencontainers.image.version="0.1.0+checkpoint.9cf5173"
 EXPOSE 8000
-# Declare the non-root user (DS-0002). The gosu entrypoint still starts as root so it can
-# re-chown the root-owned named volumes (cap_add SETUID/SETGID); docker run --user overrides it.
+# Pattern A: direct non-root startup. USER forge (UID 10001) is declared; no gosu
+# entrypoint is used. Named volumes must already be owned by 10001.
 USER forge
-ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python","-m","app.worker"]
