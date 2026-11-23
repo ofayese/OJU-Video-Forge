@@ -3,16 +3,10 @@
 Reads `docker compose config` output only - no container is created or started.
 """
 
-import os
 import subprocess
 import sys
 
 import yaml
-
-MODEL_DIR = os.environ.get(
-    "LLAMA_CPP_MODEL_DIR",
-    r"C:\ProgramData\OJU Video Forge\models\qwen2.5-7B-Instruct-GGUF",
-)
 
 CMD = [
     "docker",
@@ -32,8 +26,7 @@ CMD = [
 
 
 def main():
-    env = {**os.environ, "LLAMA_CPP_MODEL_DIR": MODEL_DIR}
-    out = subprocess.run(CMD, capture_output=True, text=True, check=True, env=env).stdout
+    out = subprocess.run(CMD, capture_output=True, text=True, check=True).stdout
     cfg = yaml.safe_load(out)
     svc = cfg["services"]["llama-cpp"]
     checks = []
@@ -58,21 +51,26 @@ def main():
 
     vols = {v["target"]: v for v in svc.get("volumes", []) if isinstance(v, dict)}
     models = vols.get("/models")
+    volume_name = str((models or {}).get("source") or "")
+    # Compose names a top-level volume either by its key or by an explicit `name:`.
+    # The provisioning scripts address the volume by its real Docker name, so the
+    # resolved name must be the explicitly pinned one, never a project-prefixed
+    # duplicate like oju-video-forge_llama-cpp-models.
+    resolved_volume = (cfg.get("volumes") or {}).get(volume_name) or {}
+    resolved_name = str(resolved_volume.get("name") or volume_name)
     checks.append((
-        "read-only host bind mount of verified GGUF dir",
+        "read-only named model volume at /models",
         bool(models)
-        and models.get("type") == "bind"
+        and models.get("type") == "volume"
         and models.get("read_only") is True
-        and bool(models.get("source"))
-        and "qwen2.5-7B-Instruct-GGUF" in str(models.get("source")),
-        str(models),
+        and resolved_name == "oju-llama-cpp-models",
+        f"{volume_name} -> {resolved_name}",
     ))
-    # A named volume on the same target would silently shadow the bind mount.
+    # Exactly one storage method on /models: no bind mount shadowing the volume.
     checks.append((
-        "single /models storage method (no named volume)",
-        "llama-cpp-models" not in (svc.get("volumes") or [])
-        and "llama-cpp-models" not in (cfg.get("volumes") or {}),
-        "",
+        "single /models storage method (no bind mount)",
+        bool(models) and models.get("type") == "volume",
+        str(models.get("type") if models else None),
     ))
 
     # The VM exposes ~4.8 GiB; a limit above it can never be admitted.
@@ -95,8 +93,9 @@ def main():
     command = svc.get("command") or []
     joined = " ".join(str(c) for c in command)
     checks.append((
-        "explicit first-shard model path",
-        "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf" in joined,
+        "explicit first-shard model path under the volume",
+        "/models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
+        in joined,
         "",
     ))
     checks.append((

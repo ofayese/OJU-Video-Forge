@@ -6,10 +6,18 @@
 # LLAMA_CPP_ENABLED=true (see app/adapters.py). This overlay alone never changes the
 # live provider. Vision stays on the OJU Ollama service.
 #
-# The GGUF artifact is NOT downloaded here. The verified shards are bind-mounted
-# read-only from the host acquisition directory (Option A - no copy, no duplicate
-# ~4.36 GiB): see docs/operations/GGUF-QWEN2.5-7B-ACQUISITION-MANIFEST.md.
-# LLAMA_CPP_MODEL_DIR must contain both shards of the split GGUF.
+# The GGUF artifact is NOT downloaded here. The verified shards live in the
+# explicitly named Docker volume `oju-llama-cpp-models`, populated by
+# scripts/Provision-LlamaCppModels.ps1 and mounted read-only at /models.
+#
+# Canonical layout inside the volume:
+#   /models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+#   /models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf
+#
+# Provisioning and runtime deliberately refer to the SAME explicitly named volume.
+# The `name:` key below is what keeps Compose from creating a project-prefixed
+# duplicate (e.g. oju-video-forge_llama-cpp-models).
+# See docs/operations/LLAMA-CPP-MODEL-PROVISIONING.md.
 
 services:
   llama-cpp:
@@ -43,7 +51,7 @@ services:
       - "--port"
       - "8080"
       - "--model"
-      - "/models/${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
+      - "/models/qwen2.5-7B-Instruct-GGUF/${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
       - "--ctx-size"
       - "${LLAMA_CPP_CONTEXT_LENGTH:-4096}"
       - "--parallel"
@@ -57,10 +65,11 @@ services:
       - LLAMA_CPP_MODEL_DIGEST=${LLAMA_CPP_MODEL_DIGEST:-}
       # Vision is not enabled for llama.cpp until the model is qualified.
     volumes:
-      # Option A: read-only bind mount of the verified host directory. Both shards
-      # are visible side by side without copying ~4.36 GiB into a named volume.
-      - type: bind
-        source: ${LLAMA_CPP_MODEL_DIR:?set LLAMA_CPP_MODEL_DIR to the verified GGUF directory}
+      # Read-only named volume. Populated once by the provisioning workflow; the
+      # container never writes to it. No host path is baked in, so the same overlay
+      # works on Windows/WSL2 and on a Linux Docker Engine host.
+      - type: volume
+        source: llama-cpp-models
         target: /models
         read_only: true
     networks: [inference, agent-inference]
@@ -90,11 +99,11 @@ services:
       LLAMA_CPP_MODEL: ${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
       LLAMA_CPP_MODEL_DIGEST: ${LLAMA_CPP_MODEL_DIGEST:-}
 
-volumes: {}
+volumes:
+  llama-cpp-models:
+    # Explicit name: the provisioning scripts address this exact volume, so a
+    # project-scoped prefix would silently split provisioning from runtime.
+    name: oju-llama-cpp-models
 
 # `inference` and `agent-inference` are declared in compose.yaml (both internal) and
 # must not be redefined here; only new networks belong in this overlay.
-#
-# The `llama-cpp-models` named volume was removed: it was never populated and the
-# read-only host bind mount above supersedes it. Do not reintroduce both - a named
-# volume and a bind mount on /models together would silently hide one another.
