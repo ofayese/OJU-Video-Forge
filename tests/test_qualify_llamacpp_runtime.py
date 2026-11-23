@@ -143,9 +143,11 @@ def _good_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": [{"id": probe_id()}]})
     body = _body(request)
     fmt = body.get("response_format") or {}
-    if fmt.get("type") == "json_object":
-        return httpx.Response(400, json={"error": "unsupported response_format"})
-    if fmt.get("type") == "json_schema":
+    kind = fmt.get("type")
+    if kind == "no_such_structured_mode":
+        return httpx.Response(400, json={"error": "unsupported response_format type"})
+    if kind == "json_schema":
+        # A constrained server cannot be made to emit undeclared keys.
         return httpx.Response(200, json={
             "choices": [{"message": {"content": json.dumps(
                 {"answer": "ok", "steps": [{"id": "step-1", "text": "Open it."}]})},
@@ -194,22 +196,44 @@ def test_qualify_requires_exact_served_model_id(probe, monkeypatch, tmp_path):
     assert any("served model id" in name for name in names)
 
 
-def test_qualify_rejects_silent_plain_json_substitution(probe, monkeypatch, tmp_path):
-    """A server that answers 200 for json_object instead of the schema must fail."""
+def test_qualify_fails_when_unknown_mode_is_not_rejected(probe, monkeypatch, tmp_path):
+    """A server that silently serves an unknown structured mode must fail."""
 
     def handler(request):
         body = _body(request)
         fmt = body.get("response_format") or {}
-        if fmt.get("type") == "json_object":
-            return httpx.Response(200, json={"choices": [{"message": {
-                "content": '{"answer": "ok"}'}}]})
+        if fmt.get("type") == "no_such_structured_mode":
+            return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
         return _good_handler(request)
 
     _patch_client(probe, monkeypatch, handler)
     out = tmp_path / "lenient.json"
     assert probe.qualify("http://llama-cpp:8080", str(out)) == 1
     names = [c["name"] for c in json.loads(out.read_text())["checks"] if not c["passed"]]
-    assert any("rejected explicitly" in name for name in names)
+    assert any("unknown response_format" in name for name in names)
+
+
+def test_qualify_fails_when_schema_is_not_enforced(probe, monkeypatch, tmp_path):
+    """A build that leaks prompt-injected keys is not schema-enforced."""
+
+    def handler(request):
+        body = _body(request)
+        fmt = body.get("response_format") or {}
+        if fmt.get("type") == "json_schema":
+            system = body["messages"][0]["content"]
+            content = {"answer": "ok", "steps": []}
+            if "debug" in system:  # the adversarial lane leaked
+                content["debug"] = "leaked"
+            return httpx.Response(200, json={"choices": [{
+                "message": {"content": json.dumps(content)}}],
+                "usage": {"completion_tokens": 5}})
+        return _good_handler(request)
+
+    _patch_client(probe, monkeypatch, handler)
+    out = tmp_path / "leak.json"
+    assert probe.qualify("http://llama-cpp:8080", str(out)) == 1
+    names = [c["name"] for c in json.loads(out.read_text())["checks"] if not c["passed"]]
+    assert any("enforced against prompt-injected" in name for name in names)
 
 
 def test_qualify_fails_when_structured_output_has_extra_keys(probe, monkeypatch, tmp_path):
