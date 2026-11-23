@@ -1,6 +1,8 @@
 # llama.cpp Application Integration — Deployment Readiness
 
-**Status: READY_FOR_APPLICATION_DEPLOYMENT_AUTHORIZATION**
+## Status
+
+### Status: READY_FOR_APPLICATION_DEPLOYMENT_AUTHORIZATION
 
 The llama.cpp CUDA runtime is qualified (see `GGUF-QWEN2.5-7B-ACQUISITION-MANIFEST.md`
 and the qualification script). This document covers the _application_ side: what must
@@ -53,13 +55,22 @@ redis, frontend, docling-ocr, watchtower.
 
 ### Rollback images (still present locally)
 
+The table below is the **actual** pre-deployment state, read with
+`docker inspect --format '{{.Image}}'` on the running containers on 2026-11-23 (capture:
+`C:\ProgramData\OJU Video Forge\deployments\2026-11-23-checkpoint-2d0073f\evidence\running-config.json`).
+
 | Service         | Rollback image                                     | Digest                                                                    |
 | --------------- | -------------------------------------------------- | ------------------------------------------------------------------------- |
 | api, dispatcher | `oju-video-forge-api:candidate-20261121`           | `sha256:dcc6ddb625c59459de25ce1cfda1666b3278f6baa53fe3260cdfe604b87439fc` |
 | render-worker   | `oju-video-forge-render-worker:candidate-20261121` | `sha256:c73263ec4326c198019fe9bba1d71484a2d313ad0886d35a20c529b12d9f52ab` |
 
-Rollback = set `image:` back to the `candidate-20261121` tag and recreate the same
-three services. No database or volume change is involved.
+> **Correction (2026-11-23):** an earlier revision of this section repeated the section 2
+> candidate digests as rollback targets. Those images were never deployed, so restoring
+> them would have been a roll-forward, not a rollback.
+
+Rollback = recreate the same three services against the digests above. No database or
+volume change is involved. See `DEPLOYMENT-STAGING.md` for the exact command, the
+canonical file list, and the known cleared-entrypoint deviation in the current state.
 
 ### Persistent data
 
