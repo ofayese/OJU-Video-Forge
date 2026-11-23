@@ -21,7 +21,7 @@ RUN mkdir -p /opt/forge/telemetry-state && chown forge:forge /opt/forge/telemetr
 RUN mkdir -p /opt/forge/telemetry/observation && chown forge:forge /opt/forge/telemetry/observation
 COPY services/docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
-LABEL org.opencontainers.image.revision="9cf51731337a6af173aff952e7a2103985873ae7" \
+LABEL org.opencontainers.image.revision="0f942f8c51908bb526e2d0672957ec44797db205" \
       org.opencontainers.image.source="https://github.com/OJU-Video-Forge/OJU-Video-Forge" \
       org.opencontainers.image.version="0.1.0+checkpoint.9cf5173"
 EXPOSE 8000
