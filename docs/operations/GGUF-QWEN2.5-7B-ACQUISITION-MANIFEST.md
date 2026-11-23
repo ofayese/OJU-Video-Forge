@@ -105,6 +105,24 @@ to the pinned revision and not to a different one.
 - `LLAMA_CPP_MODEL_DIGEST` must carry the shard-1 SHA-256
   `dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db`.
 
+### Digest semantics (documented meaning)
+
+`LLAMA_CPP_MODEL_DIGEST` identifies the **entry-point artifact only** - the first
+shard of a two-shard GGUF. It is **not** a checksum of the complete model: no
+single SHA-256 can describe two independent files. The pair is complete only when
+both shards verify:
+
+| Artifact | SHA-256 | Verified by |
+| --- | --- | --- |
+| `qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf` | `dfce12e3…90580db` | `config/models/llama-cpp-models.yaml`, imported by the provisioning engine |
+| `qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf` | `539cf93f…9df3d72a` | same manifest entry (`split.count: 2`) |
+
+Shard 2 is therefore never unverified: it is independently pinned and checked at
+provisioning time and by `-Mode Verify`. Reviewers comparing a provenance record
+should read `model_digest` as "the file llama.cpp was told to load", and should
+treat `model` (a filename) and `endpoint_sha256` (transport identity) as separate
+values - neither substitutes for artifact verification.
+
 ### Measured resource envelope (2026-11-23, before any start)
 
 | Resource | Value |

@@ -11,6 +11,7 @@ import pytest
 from app import adapters
 from app.agents import AgentUnavailableError
 from app.config import Settings
+from app.inference_coordination import InferenceCoordinationError
 from app.inference_providers import GenerationOptions, InferenceProvider
 from app.inference_providers.llama_cpp_adapter import LlamaCppAdapter
 
@@ -284,13 +285,17 @@ def test_llama_cpp_provenance_is_full_sha256_not_endpoint_hash():
     assert len(provenance["endpoint_sha256"]) == 64
 
 
-def test_llama_cpp_training_generation_refuses_rather_than_degrading():
+def test_llama_cpp_training_generation_requires_active_inference_lease():
+    # The adapter is a transport; it refuses to touch the network without the
+    # caller's coordination boundary (same rule as the shared Ollama transport).
     adapter = LlamaCppAdapter("http://llama-cpp:8080", GGUF_NAME, GGUF_SHA256)
     with pytest.raises(
-        AgentUnavailableError, match="llama_cpp_training_workflow_unsupported"
+        InferenceCoordinationError, match="inference_coordination_required"
     ):
         adapter.generate_training(
-            {"frames": [], "approved_steps": [], "duration_ms": 0}, lambda: None
+            {"frames": [], "approved_steps": [], "duration_ms": 0,
+             "request": {}},
+            lambda: None,
         )
 
 

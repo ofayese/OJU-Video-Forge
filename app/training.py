@@ -93,6 +93,44 @@ class LearningActivityPlan(BaseModel):
     assessment: list[str] = Field(min_length=1, max_length=4)
 
 
+class TrainingStepSegment(BaseModel):
+    """One approved step's procedure mapping plus its spoken narration text.
+
+    Step order, step IDs and evidence IDs are copied verbatim from the approved
+    procedure, so the model has no opportunity to add, remove or infer an action.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    procedure: ProcedureEvidenceReference
+    narration: NarrationText
+
+
+class TrainingStepEntries(BaseModel):
+    """Per-step stage output: every approved step, in order, exactly once."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    steps: list[TrainingStepSegment] = Field(min_length=1, max_length=20)
+
+
+class TrainingDraftCandidate(BaseModel):
+    """Provider-neutral final structured training draft.
+
+    This is the section-level request schema shared by every training-text provider
+    (Ollama and llama.cpp). It is intentionally narrower than the stored
+    ``TrainingDraft``: no timestamps, no evidence binding, no review state. Those are
+    derived deterministically by :func:`assemble_training_draft` from the approved
+    procedure, so a provider can never invent timings or widen the approved evidence.
+    """
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    outline: TrainingOutlineMetadata
+    steps: list[TrainingStepSegment] = Field(min_length=1, max_length=20)
+    activities: LearningActivityPlan
+
+
 @dataclass(frozen=True)
 class TrainingGeneration:
     draft: "TrainingDraft"
@@ -222,6 +260,127 @@ def _step_claim(
         dict.fromkeys(ref for step_id in step_ids for ref in steps[step_id]["evidence"])
     )
     return TrainingClaim(text=text, kind="evidence", evidence=evidence)
+
+
+def _ordered_step_segments(
+    segments: list[TrainingStepSegment], approved_steps: list[dict]
+) -> None:
+    """Every approved step appears once, in order, citing exactly its own evidence."""
+    expected_ids = [step["id"] for step in approved_steps]
+    if [item.procedure.step_id for item in segments] != expected_ids:
+        raise ValueError("training_step_order_mismatch")
+    if any(
+        item.procedure.evidence_ids != step["evidence"]
+        for item, step in zip(segments, approved_steps)
+    ):
+        raise ValueError("training_procedure_evidence_mismatch")
+    if [item.narration.step_id for item in segments] != expected_ids:
+        raise ValueError("training_narration_step_mismatch")
+
+
+def validate_outline_metadata(
+    output: TrainingOutlineMetadata,
+    approved_steps: list[dict],
+) -> None:
+    """Objective citations must be approved steps; chapter titles cover each once.
+
+    Each title also has to carry at least one alphanumeric character, so a provider
+    cannot satisfy the coverage rule with an empty-looking placeholder.
+    """
+    expected_ids = [step["id"] for step in approved_steps]
+    if any(
+        not item.step_ids or not set(item.step_ids).issubset(expected_ids)
+        for item in output.learning_objectives
+    ):
+        raise ValueError("outline_objectives_require_approved_steps")
+    if [item.step_id for item in output.chapter_titles] != expected_ids:
+        raise ValueError("outline_chapter_titles_must_cover_approved_steps")
+    if any(not any(char.isalnum() for char in item.title) for item in output.chapter_titles):
+        raise ValueError("outline_chapter_title_empty")
+
+
+def validate_step_entries(
+    output: TrainingStepEntries,
+    approved_steps: list[dict],
+    *,
+    require_narration: bool = True,
+) -> None:
+    """Validate a per-step stage output against the approved procedure."""
+    _ordered_step_segments(output.steps, approved_steps)
+    if require_narration and any(
+        not item.narration.text.strip() for item in output.steps
+    ):
+        raise ValueError("training_narration_text_empty")
+
+
+def validate_activity_plan(
+    output: LearningActivityPlan, approved_step_ids: set[str]
+) -> None:
+    for selected in (
+        output.exercises,
+        output.validation_checkpoints,
+        output.troubleshooting,
+        output.assessment,
+    ):
+        if not set(selected).issubset(approved_step_ids) or len(set(selected)) != len(
+            selected
+        ):
+            raise ValueError("activity_selection_mismatch")
+
+
+def validate_draft_candidate(
+    output: TrainingDraftCandidate, approved_steps: list[dict]
+) -> None:
+    """Validate one flat structured training draft against the approved procedure.
+
+    Ordering, evidence binding and activity selection are all checked here, before
+    the deterministic assembly, so a non-grounded claim can never reach a draft.
+    """
+    expected_ids = [step["id"] for step in approved_steps]
+    if len(output.steps) != len(expected_ids):
+        raise ValueError("training_step_coverage_incomplete")
+    if len({item.procedure.step_id for item in output.steps}) != len(output.steps):
+        raise ValueError("training_step_duplicate")
+    if any(item.procedure.step_id not in expected_ids for item in output.steps):
+        raise ValueError("training_procedure_step_unknown")
+    # Assembly receives the steps in approved order; validate that order too.
+    _ordered_step_segments(output.steps, approved_steps)
+    validate_outline_metadata(output.outline, approved_steps)
+    validate_activity_plan(output.activities, set(expected_ids))
+
+
+def candidate_to_stages(
+    output: TrainingDraftCandidate, approved_steps: list[dict]
+) -> tuple[
+    TrainingOutline,
+    list[ProcedureEvidenceBatch],
+    list[NarrationBatch],
+    LearningActivityPlan,
+]:
+    """Split a validated flat candidate into the deterministic assembly inputs."""
+    outline = TrainingOutline(
+        title=output.outline.title,
+        audience=output.outline.audience,
+        prerequisites=output.outline.prerequisites,
+        learning_objectives=output.outline.learning_objectives,
+        chapters=[
+            TrainingOutlineChapter(id=step["id"], title=title.title, step_id=step["id"])
+            for step, title in zip(approved_steps, output.outline.chapter_titles)
+        ],
+    )
+    procedure_batches = [
+        ProcedureEvidenceBatch(
+            steps=[item.procedure for item in output.steps[offset : offset + 4]]
+        )
+        for offset in range(0, len(output.steps), 4)
+    ]
+    narration_batches = [
+        NarrationBatch(
+            segments=[item.narration for item in output.steps[offset : offset + 4]]
+        )
+        for offset in range(0, len(output.steps), 4)
+    ]
+    return outline, procedure_batches, narration_batches, output.activities
 
 
 def assemble_training_draft(

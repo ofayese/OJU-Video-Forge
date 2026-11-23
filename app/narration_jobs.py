@@ -57,19 +57,28 @@ def _validate_generation_stage_provenance(
             or len(provider["model_digest"]) != 64
             or any(char not in "0123456789abcdef" for char in provider["model_digest"])):
         raise ValueError("training_generation_stage_provenance_invalid")
-    # Only the Ollama training pipeline is implemented. llama.cpp is selectable for
-    # the plain chat transport but refuses generate_training(), so any stage list
-    # claiming a non-Ollama provider here is invalid rather than silently accepted.
-    if provider.get("provider", "ollama") != "ollama":
+    provider_name = provider.get("provider", "ollama")
+    if provider_name == "ollama":
+        expected = ["outline"]
+        remaining = step_count
+        while remaining > 0:
+            batch_size = min(4, remaining)
+            expected.append("procedure")
+            expected.extend(["narration"] * batch_size)
+            remaining -= batch_size
+        expected.append("activities")
+        route = "/api/chat"
+        engine_fields: dict[str, object] = {"thinking_requested": False}
+        version_key = "ollama_version"
+    elif provider_name == "llama_cpp":
+        # llama.cpp generates one per-step stage (procedure + narration together) and
+        # has no thinking control, so it reports its own fixed route and stage list.
+        expected = ["outline", "procedure", "activities"]
+        route = "/v1/chat/completions"
+        engine_fields = {"serving_engine": "llama.cpp"}
+        version_key = "llama_cpp_version"
+    else:
         raise ValueError("training_generation_stage_provenance_invalid")
-    expected = ["outline"]
-    remaining = step_count
-    while remaining > 0:
-        batch_size = min(4, remaining)
-        expected.append("procedure")
-        expected.extend(["narration"] * batch_size)
-        remaining -= batch_size
-    expected.append("activities")
     if [item.get("stage") for item in stages] != expected:
         raise ValueError("training_generation_stages_incomplete")
 
@@ -80,12 +89,12 @@ def _validate_generation_stage_provenance(
             or item.get("model_digest") != provider.get("model_digest")
             or (provider.get("endpoint_sha256")
                 and item.get("endpoint_sha256") != provider["endpoint_sha256"])
-            or item.get("api_route") != "/api/chat"
-            or not isinstance(item.get("ollama_version"), str)
-            or not item["ollama_version"]
-            or item.get("thinking_requested") is not False
+            or item.get("api_route") != route
+            or not isinstance(item.get(version_key), str)
+            or not item[version_key]
             or item.get("schema_validation_result") != "passed"
             or item.get("evidence_validation_result") != "passed"
+            or any(item.get(key) != value for key, value in engine_fields.items())
         ):
             raise ValueError("training_generation_stage_provenance_invalid")
 

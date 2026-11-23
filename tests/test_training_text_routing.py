@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 
 from app import adapters, narration_jobs
-from app.agents import AgentUnavailableError
 from app.config import Settings
 from app.inference_providers.llama_cpp_adapter import LlamaCppAdapter
 
@@ -87,8 +86,8 @@ def test_adapter_factory_does_not_acquire_an_inference_lease(monkeypatch):
     assert calls == [], "adapter selection must not acquire an inference lease"
 
 
-def test_workflow_provenance_validation_rejects_llama_cpp_training_stages():
-    """A llama.cpp identity cannot be smuggled through the Ollama-only stage contract."""
+def test_workflow_provenance_validation_accepts_llama_cpp_training_stages():
+    """llama.cpp stage evidence is accepted only with its own fixed stage contract."""
     provider = {
         "provider": "llama_cpp",
         "role": "training_text",
@@ -96,15 +95,65 @@ def test_workflow_provenance_validation_rejects_llama_cpp_training_stages():
         "model_digest": GGUF_SHA256,
         "endpoint_sha256": "f" * 64,
     }
+    stages = [
+        {
+            "stage": stage,
+            "schema_version": 1,
+            "model_identifier": GGUF_NAME,
+            "model_digest": GGUF_SHA256,
+            "endpoint_sha256": "f" * 64,
+            "serving_engine": "llama.cpp",
+            "api_route": "/v1/chat/completions",
+            "llama_cpp_version": "not_reported",
+            "schema_validation_result": "passed",
+            "evidence_validation_result": "passed",
+        }
+        for stage in ("outline", "procedure", "activities")
+    ]
+    narration_jobs._validate_generation_stage_provenance(stages, provider, 3)
+
+    # An Ollama-shaped llama.cpp stage list is still rejected.
+    with pytest.raises(ValueError, match="training_generation_stages_incomplete"):
+        narration_jobs._validate_generation_stage_provenance(stages[:1], provider, 0)
+
+    # A foreign provider is rejected outright.
     with pytest.raises(ValueError, match="training_generation_stage_provenance_invalid"):
         narration_jobs._validate_generation_stage_provenance(
-            [{"stage": "outline"}], provider, 0
+            stages, {**provider, "provider": "other"}, 3
         )
 
 
-def test_llama_cpp_training_generation_refuses_before_touching_network():
-    adapter = LlamaCppAdapter("http://llama-cpp:8080", GGUF_NAME, GGUF_SHA256)
-    with pytest.raises(AgentUnavailableError, match="llama_cpp_training_workflow_unsupported"):
-        adapter.generate_training(
-            {"frames": [], "approved_steps": [], "duration_ms": 0}, lambda: None
-        )
+def test_ollama_stage_contract_still_rejects_llama_cpp_route():
+    provider = {
+        "role": "training_text",
+        "provider": "ollama",
+        "model": "writer:1",
+        "model_digest": "b" * 64,
+        "endpoint_sha256": "f" * 64,
+    }
+    stage = {
+        "stage": "outline",
+        "schema_version": 1,
+        "model_identifier": "writer:1",
+        "model_digest": "b" * 64,
+        "endpoint_sha256": "f" * 64,
+        "api_route": "/v1/chat/completions",
+        "ollama_version": "0.40.16",
+        "thinking_requested": False,
+        "schema_validation_result": "passed",
+        "evidence_validation_result": "passed",
+    }
+    with pytest.raises(ValueError, match="training_generation_stages_incomplete"):
+        narration_jobs._validate_generation_stage_provenance([stage], provider, 0)
+    # Same list with the full Ollama stage shape: the route is still rejected.
+    second = {
+        **stage,
+        "stage": "activities",
+        "thinking_requested": False,
+        "api_route": "/api/chat",
+    }
+    narration_jobs._validate_generation_stage_provenance(
+        [stage | {"api_route": "/api/chat"}, second], provider, 0
+    )
+    with pytest.raises(ValueError, match="training_generation_stage_provenance_invalid"):
+        narration_jobs._validate_generation_stage_provenance([stage, second], provider, 0)

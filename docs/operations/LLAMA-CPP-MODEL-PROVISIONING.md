@@ -92,7 +92,7 @@ Provision-LlamaCppModels.ps1 -Mode <Mode> [-DockerVolume <name> | -Destination <
 | `Verify`   | no                 | Re-check destination against the manifest                       |
 | `Repair`   | yes                | Re-copy only missing or corrupt artifacts                       |
 | `Export`   | no (writes bundle) | Verified bundle + `SHA256SUMS` for offline transfer             |
-| `Download` | —                  | **Not implemented** — see §6                                    |
+| `Download` | —                  | **Not implemented** — acquire with `scripts/fetch-qwen-gguf.py` (see §6) |
 
 Parameters: `-ManifestPath`, `-ModelId`, `-SourceDirectory`, `-DockerVolume`,
 `-Destination`, `-BundleDirectory`, `-VerifyOnly`, `-DryRun`, `-AllowDownload`,
@@ -133,12 +133,43 @@ Exit codes are stable and machine-readable:
 
 ## 6. Acquisition
 
-`-Mode Download` is intentionally **not implemented**. The verified acquisition path is
-`scripts/fetch-qwen-gguf.py`, which is pinned to the manifest revision, resumes through
-HTTP Range, and refuses a `200 OK` on a continued transfer rather than overwriting
-existing bytes. Acquire once, then `-Mode Import` from that directory.
+`-Mode Download` is **not implemented** and is not planned to be. The verified and
+tested acquisition path is `scripts/fetch-qwen-gguf.py`, which is pinned to the
+manifest revision, resumes through HTTP Range, and refuses a `200 OK` on a continued
+transfer rather than overwriting existing bytes.
 
-This keeps a single tested acquisition implementation instead of a second, weaker one.
+There is deliberately **one** acquisition implementation. `Provision-LlamaCppModels.ps1`
+is a *provisioning* entry point (inspect/import/verify/repair/export) and does not
+download; the acquisition tool is a separate supported entry point. The two are used
+in sequence, sharing the same manifest values (`config/models/llama-cpp-models.yaml`):
+
+```powershell
+# 1. Acquire into the script's fixed TARGET_DIR (authorization required)
+python scripts\fetch-qwen-gguf.py
+# 2. Import the verified artifacts into the runtime volume
+.\scripts\Provision-LlamaCppModels.ps1 -Mode Import -DockerVolume oju-llama-cpp-models `
+    -SourceDirectory 'C:\ProgramData\OJU Video Forge\models\qwen2.5-7B-Instruct-GGUF'
+```
+
+The authorized-download requirements are satisfied inside that tool, not by command
+line flags:
+
+| Requirement | How it is enforced |
+| --- | --- |
+| Explicit authorization | Running the tool at all is the authorization act; it is never invoked by the provisioning modes, Compose, or CI |
+| Immutable revision | `REVISION` is a literal 40-char commit SHA (`bb5d59e0…`); `main` is never used |
+| Expected upstream identity | `ARTIFACTS` carries the exact byte size and SHA-256 for each of the two shards |
+| Post-download verification | Both shards are re-hashed after transfer and the run reports `ALL_VERIFIED`; a mismatch fails the run |
+| Resumability | HTTP Range continuation, and a `200 OK` on a continued transfer is refused so existing bytes are never overwritten |
+
+`-Mode Download` remains declared in the parameter set so an existing orchestration
+script fails loudly with exit 8 (`download requested but unsupported`) instead of
+silently doing nothing. Delegating to `fetch-qwen-gguf.py` from PowerShell would make
+this wrapper re-implement its authorization and post-verification state machine in a
+second language, which is exactly the duplication this split avoids.
+
+Do not perform a download as part of validation. Model acquisition is a separate,
+explicitly authorized operation.
 
 ## 7. Initial installation on a new host
 
@@ -283,6 +314,14 @@ Runtime qualification is separate and requires its own authorization:
 6. Record latency, GPU VRAM, host RAM and swap.
 7. Compare against Ollama sequentially.
 8. Confirm the existing services stayed healthy.
+
+The application side of steps 4-7 is implemented and deterministically tested:
+`LlamaCppAdapter.generate_training` (`app/inference_providers/llama_cpp_adapter.py`)
+speaks `POST /v1/chat/completions` with `response_format=json_schema`, validates every
+stage against the shared application schemas and returns the same `TrainingGeneration`
+the Ollama workflow returns (`tests/test_llama_cpp_training_generation.py`). What those
+tests prove is the contract against a mocked server - **not** that the pinned llama.cpp
+build accepts this request shape. Only a live run establishes that.
 
 Do not enable `LLAMA_CPP_ENABLED=true` until that includes explicit runtime
 authorization. Strict end-to-end inference exclusivity remains BLOCKED under

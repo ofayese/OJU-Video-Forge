@@ -7,6 +7,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
+from pydantic import BaseModel, Field
+
+from ..training import LearningActivityPlan, TrainingOutlineMetadata, TrainingStepSegment
+
 
 class AgentUnavailableError(RuntimeError):
     """Raised when an inference provider cannot serve requests."""
@@ -28,6 +32,20 @@ class GenerationOptions:
     num_ctx: int = 4096
     num_predict: int = 3072
     stop_sequences: list = field(default_factory=list)
+
+
+class TrainingDraftDocument(BaseModel):
+    """Structured-output schema requested from a llama.cpp server.
+
+    A literal transcription of :class:`app.training.TrainingDraftCandidate`. It is
+    declared here, next to the provider contract, so the JSON handed to the server
+    forbids unknown properties. The adapter still validates the decoded output
+    against ``TrainingDraftCandidate``; this shape only constrains the request.
+    """
+
+    outline: TrainingOutlineMetadata
+    steps: list[TrainingStepSegment] = Field(min_length=1, max_length=20)
+    activities: LearningActivityPlan
 
 
 class InferenceProvider(ABC):

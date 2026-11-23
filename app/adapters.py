@@ -400,9 +400,8 @@ def get_llama_cpp_adapter():
     (``LLAMA_CPP_MODEL`` + the GGUF artifact SHA-256 in ``LLAMA_CPP_MODEL_DIGEST``)
     on the canonical internal endpoint. Raises instead of falling back to Ollama.
 
-    ``LlamaCppAdapter.__init__`` takes ``(url, model, digest)`` only; stage and
-    generation timeouts are enforced by the caller's generation deadline, so passing
-    them here would be a TypeError against the real constructor.
+    The stage/generation timeouts configure the adapter's own training deadline;
+    they do not change the caller's generation deadline.
     """
     settings = get_settings()
     if not settings.llama_cpp_enabled:
@@ -413,7 +412,13 @@ def get_llama_cpp_adapter():
 
     from .inference_providers.llama_cpp_adapter import LlamaCppAdapter
 
-    return LlamaCppAdapter(config.url, config.model, config.model_digest)
+    return LlamaCppAdapter(
+        config.url,
+        config.model,
+        config.model_digest,
+        config.stage_timeout_seconds,
+        config.generation_timeout_seconds,
+    )
 
 
 
