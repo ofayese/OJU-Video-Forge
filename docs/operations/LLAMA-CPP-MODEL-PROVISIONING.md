@@ -326,3 +326,26 @@ build accepts this request shape. Only a live run establishes that.
 Do not enable `LLAMA_CPP_ENABLED=true` until that includes explicit runtime
 authorization. Strict end-to-end inference exclusivity remains BLOCKED under
 ADR-OVF-003.
+
+### Container readiness and served model identity (configured, not yet run)
+
+- **Health check.** The overlay probes `GET http://127.0.0.1:8080/health` with
+  `curl`. Evidence for this choice: the pinned image
+  `ghcr.io/ggml-org/llama.cpp@sha256:ba7080b8…` is the **Ubuntu-based `cuda`
+  variant** (its config blob declares `FROM docker.io/library/ubuntu:24.04`, 13
+  layers, ~2.6 GB) and inherits `curl` from the llama.cpp base image, so no shell is
+  assumed and nothing is installed. The previous probe
+  (`/llama.cpp/llama-server --help`) was wrong twice: the binary lives at
+  `/app/llama-server` and `--help` exits non-zero, so it could never report healthy.
+  `/health` answers 503 while the model loads, so it signals real serving readiness;
+  `start_period: 180s` absorbs model load and CUDA init.
+  `scripts/verify_llamacpp_compose.py` asserts this contract.
+- **Served model id.** llama.cpp otherwise advertises a name it derives itself, which
+  is not the identity the OJU adapter validates against `LLAMA_CPP_MODEL` on
+  `/v1/models`. The overlay therefore passes
+  `--alias ${LLAMA_CPP_MODEL}`. The alias is a **name only**: it never replaces
+  `LLAMA_CPP_MODEL_DIGEST`, which stays the first-shard SHA-256, and both shards
+  remain independently verified through the provisioning manifest.
+- **Not yet proven.** Neither the `/health` route nor JSON-schema acceptance has been
+  observed on the running pinned build. Both are first steps of authorized
+  qualification (`scripts/qualify_llamacpp_runtime.py`).

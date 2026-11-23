@@ -92,6 +92,8 @@ def main():
 
     command = svc.get("command") or []
     joined = " ".join(str(c) for c in command)
+    env = svc.get("environment") or {}
+    env_model = str(env.get("LLAMA_CPP_MODEL") or "")
     checks.append((
         "explicit first-shard model path under the volume",
         "/models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf"
@@ -103,12 +105,36 @@ def main():
         "--parallel 1" in joined,
         "",
     ))
+    # The served model id must equal the identity the application validates against
+    # LLAMA_CPP_MODEL. An alias is a name only and never replaces the artifact digest.
+    checks.append((
+        "explicit --alias matching LLAMA_CPP_MODEL",
+        "--alias" in command
+        and command[command.index("--alias") + 1] == env_model,
+        command[command.index("--alias") + 1] if "--alias" in command else "missing",
+    ))
+
+    # Readiness must come from the serving API, not from probing the binary.
+    health = svc.get("healthcheck") or {}
+    test = [str(part) for part in (health.get("test") or [])]
+    checks.append((
+        "healthcheck probes the serving API",
+        bool(test)
+        and not any("llama-server" in part for part in test)
+        and any("/health" in part for part in test)
+        and any(part.startswith("http://127.0.0.1:8080") for part in test),
+        " ".join(test),
+    ))
+    checks.append((
+        "healthcheck start_period covers model load",
+        str(health.get("start_period", "")) in {"3m0s", "180s"},
+        str(health.get("start_period")),
+    ))
 
     deployed = svc.get("deploy", {}).get("resources", {}).get("reservations", {})
     gpu = [d for d in deployed.get("devices", []) if "gpu" in (d.get("capabilities") or [])]
     checks.append(("GPU device reservation", bool(gpu), str(gpu)))
 
-    env = svc.get("environment") or {}
     required = {"LLAMA_CPP_MODEL", "LLAMA_CPP_MODEL_DIGEST"}
     checks.append((
         "required env present",

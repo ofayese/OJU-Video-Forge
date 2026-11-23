@@ -52,6 +52,12 @@ services:
       - "8080"
       - "--model"
       - "/models/qwen2.5-7B-Instruct-GGUF/${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
+      # Served model id. Without this llama.cpp advertises the model path/alias it
+      # derives itself, which is not the identity the OJU adapter validates against
+      # LLAMA_CPP_MODEL on /v1/models. The alias is a NAME only: it never replaces
+      # LLAMA_CPP_MODEL_DIGEST, which stays the first-shard artifact SHA-256.
+      - "--alias"
+      - "${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
       - "--ctx-size"
       - "${LLAMA_CPP_CONTEXT_LENGTH:-4096}"
       - "--parallel"
@@ -74,12 +80,28 @@ services:
         read_only: true
     networks: [inference, agent-inference]
     healthcheck:
-      # The pinned image is distroless, so probe with the server binary itself.
-      test: ["CMD", "/llama.cpp/llama-server", "--help"]
+      # Readiness = the serving API answers on the internal port, not "the binary
+      # exists". The pinned image (sha256:ba7080b8...) is the Ubuntu-based cuda
+      # variant: its config blob is FROM docker.io/library/ubuntu:24.04 and inherits
+      # `curl` from the llama.cpp base image, so this probe does not need a shell.
+      # The previous probe (`/llama.cpp/llama-server --help`) was wrong twice: the
+      # image lays the binary out at `/app/llama-server`, and `--help` exits non-zero.
+      # `/health` returns 503 while the model is loading, so this signals real
+      # readiness rather than "the process exists".
+      test:
+        - "CMD"
+        - "curl"
+        - "--fail"
+        - "--silent"
+        - "--show-error"
+        - "--max-time"
+        - "4"
+        - "http://127.0.0.1:8080/health"
       interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
+      timeout: 8s
+      retries: 5
+      # Model load + CUDA init on a 4.7 GiB WSL2 VM is slow; do not flap while loading.
+      start_period: 180s
     restart: unless-stopped
     depends_on: []
 
