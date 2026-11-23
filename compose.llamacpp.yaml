@@ -1,0 +1,41 @@
+# llama.cpp Service Overlay for OJU Video Forge
+# Use: docker compose -f compose.yaml -f compose.dev.yaml -f compose.llamacpp.yaml config --quiet
+# This overlay adds optional llama.cpp inference support.
+
+services:
+  llama-cpp:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:f46a7938f84a62f7c2eba2dfc985d921cb54fb3ec7b4e729cec2cee2cbace609
+    profiles: [gpu]
+    mem_limit: 8g
+    cpus: 4.0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+    environment:
+      # Model identity (required for provenance tracking)
+      - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m.gguf}
+      - LLAMA_CPP_MODEL_DIGEST=${LLAMA_CPP_MODEL_DIGEST:-}
+      - LLAMA_CPP_CONTEXT_LENGTH=${LLAMA_CPP_CONTEXT_LENGTH:-4096}
+      - LLAMA_CPP_N_GLOBS=${LLAMA_CPP_N_GLOBS:-1}
+      # Vision disabled until qualified (comment out once tested)
+      # - VISION_ENABLED=true
+    volumes:
+      - llama-cpp-models:/models:ro
+      - ./config/llamacpp-workflows:/workflows:ro
+    networks: [inference, agent-inference]
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:8080/v1/models']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on: []
+
+volumes:
+  llama-cpp-models: {}
+
+networks:
+  inference:
+    internal: true
+  agent-inference:
+    internal: true

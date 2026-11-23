@@ -235,3 +235,28 @@ def training_text_status(existing_provider: dict | None = None) -> dict[str, Any
     result["role"] = "training_text"
     result["runtime_validated"] = result.get("status") == "ready"
     return result
+
+
+def get_llama_cpp_adapter() :
+    """Get llama.cpp adapter if enabled and configured.
+
+    Requires LLAMA_CPP_ENABLED=true with complete model configuration.
+    Preserves Ollama as default when llama.cpp is not enabled.
+    """
+    settings = get_settings()
+    if not settings.llama_cpp_enabled:
+        raise AgentUnavailableError("llama_cpp_provider_unconfigured")
+    
+    from .inference_providers.llama_cpp_adapter import LlamaCppAdapter
+    adapter = LlamaCppAdapter(
+        settings.llama_cpp_url,
+        settings.llama_cpp_model,
+        (settings.llama_cpp_model_digest or "").strip().lower(),
+        settings.llama_cpp_stage_timeout_seconds,
+        settings.llama_cpp_generation_timeout_seconds,
+    )
+    return adapter
+
+
+
+
