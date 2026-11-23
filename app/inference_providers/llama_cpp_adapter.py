@@ -3,7 +3,8 @@
 import json
 from typing import Any
 
-from .__init__ import AgentUnavailableError, InferenceProvider
+from ..agents import AgentUnavailableError
+from . import InferenceProvider
 
 
 class LlamaCppAdapter(InferenceProvider):
@@ -132,10 +133,26 @@ class LlamaCppAdapter(InferenceProvider):
             return None
 
     def provenance(self) -> dict[str, str]:
-        """Return provider identity."""
+        """Return provider identity.
+
+        ``model_digest`` is the GGUF artifact SHA-256 supplied by configuration; the
+        endpoint hash below is an independent correlation value and is never used as
+        a substitute for the artifact digest.
+        """
         return {
             "provider": "llama_cpp",
             "model": self.model or "",
             "model_digest": self.digest or "",
-            "endpoint_sha256": __import__("hashlib").sha256(self.url.encode()).hexdigest()[:16],
+            "endpoint_sha256": __import__("hashlib").sha256(self.url.encode()).hexdigest(),
         }
+
+    def generate_training(self, evidence: dict, check):
+        """Training-text generation is not implemented for llama.cpp yet.
+
+        llama.cpp is selectable only for the plain chat transport; the multi-stage
+        training pipeline (outline -> procedure -> narration -> activities), its stage
+        provenance contract and the Ollama model-identity/version verification are
+        not reproduced here. Refuse explicitly rather than emit a partial training
+        draft, so a selected-llama.cpp role can never silently degrade.
+        """
+        raise AgentUnavailableError("llama_cpp_training_workflow_unsupported")

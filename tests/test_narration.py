@@ -521,7 +521,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
                     "model_identifier": "test",
                     "model_digest": "a" * 64,
                     "endpoint_sha256": "b" * 64,
-                    "ollama_version": "synthetic",
+                    "ollama_version": "0.40.16",
                     "api_route": "/api/chat",
                     "thinking_requested": False,
                     "schema_validation_result": "passed",
@@ -531,7 +531,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
 
         def provenance(self):
             return {
-                "provider": "synthetic", "model": "test",
+                "provider": "ollama", "model": "test",
                 "model_digest": "a" * 64, "endpoint_sha256": "b" * 64,
             }
 
@@ -561,7 +561,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
     drafted = client.get(base).json()
     assert drafted["stage"] == "awaiting_script_approval"
     assert drafted["script"][0]["text"] == "The menu is visible."
-    assert drafted["analysis"]["training_module"]["provider"]["provider"] == "synthetic"
+    assert drafted["analysis"]["training_module"]["provider"]["provider"] == "ollama"
     provenance = drafted["analysis"]["training_module"]["provenance"]
     assert provenance["review_status"] == "pending_human_review"
     assert provenance["source_video_sha256"] == source_hash

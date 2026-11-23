@@ -27,18 +27,24 @@ class Settings(BaseModel):
     agent_stage_timeout_seconds: int = Field(default=60, ge=10, le=300)
 
     # Training text inference settings (separate from vision)
-    training_text_provider: Literal["", "ollama"] = ""
+    training_text_provider: Literal["", "ollama", "llama_cpp"] = ""
     training_text_url: str = ""
     training_text_model: str = ""
     training_text_model_digest: str = ""
     training_text_stage_timeout_seconds: int = Field(default=60, ge=10, le=300)
     training_text_generation_timeout_seconds: int = Field(default=300, ge=30, le=900)
 
-    # llama.cpp optional inference provider settings
+    # llama.cpp optional inference provider settings (text role only). Declaring
+    # provider="llama_cpp" is not enough on its own: llama_cpp_enabled must also be
+    # true, so that an enabled compose overlay cannot change the live provider by
+    # accident and a configured endpoint cannot be selected without intent
+    # (ADR-OVF-003). Vision always stays on the Ollama agent settings.
     llama_cpp_enabled: bool = False
     llama_cpp_url: str = "http://llama-cpp:8080"
     llama_cpp_model: str = ""
     llama_cpp_model_digest: str = ""
+    llama_cpp_stage_timeout_seconds: int = Field(default=60, ge=10, le=300)
+    llama_cpp_generation_timeout_seconds: int = Field(default=300, ge=30, le=900)
     agent_generation_timeout_seconds: int = Field(default=300, ge=30, le=900)
     ad_domain: str = "ojuidc.olutech.systems"
     public_app_fqdn: str = "video.olutechsys.com"
@@ -91,6 +97,10 @@ class Settings(BaseModel):
             "llama_cpp_url": os.getenv("LLAMA_CPP_URL", "http://llama-cpp:8080"),
             "llama_cpp_model": os.getenv("LLAMA_CPP_MODEL", ""),
             "llama_cpp_model_digest": os.getenv("LLAMA_CPP_MODEL_DIGEST", ""),
+            "llama_cpp_stage_timeout_seconds": int(os.getenv("LLAMA_CPP_STAGE_TIMEOUT_SECONDS", "60")),
+            "llama_cpp_generation_timeout_seconds": int(
+                os.getenv("LLAMA_CPP_GENERATION_TIMEOUT_SECONDS", "300")
+            ),
             "agents_enabled": os.getenv("AGENTS_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
             "agent_provider": os.getenv("AGENT_PROVIDER", ""),
             "agent_url": os.getenv("AGENT_URL", ""),

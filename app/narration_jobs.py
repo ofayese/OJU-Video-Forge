@@ -57,6 +57,11 @@ def _validate_generation_stage_provenance(
             or len(provider["model_digest"]) != 64
             or any(char not in "0123456789abcdef" for char in provider["model_digest"])):
         raise ValueError("training_generation_stage_provenance_invalid")
+    # Only the Ollama training pipeline is implemented. llama.cpp is selectable for
+    # the plain chat transport but refuses generate_training(), so any stage list
+    # claiming a non-Ollama provider here is invalid rather than silently accepted.
+    if provider.get("provider", "ollama") != "ollama":
+        raise ValueError("training_generation_stage_provenance_invalid")
     expected = ["outline"]
     remaining = step_count
     while remaining > 0:

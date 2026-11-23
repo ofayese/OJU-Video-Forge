@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from .agents import AgentUnavailableError, LocalOllamaAdapter
+from ..agents import AgentUnavailableError, LocalOllamaAdapter
 
 
 class OllamaAdapter(LocalOllamaAdapter):
