@@ -178,12 +178,30 @@ def get_vision_adapter() -> VisionInferenceAdapter:
 
 
 def get_training_text_adapter() -> TrainingTextAdapter:
+    """Factory for training-text inference adapter with provider selection.
+
+    Selection logic (priority order):
+    1. llama.cpp if explicitly enabled AND fully configured
+    2. Ollama (default) when agents_enabled and agent_provider="ollama"
+
+    Unknown providers fail closed. No silent fallback.
+    """
     settings = get_settings()
+
+    # Priority 1: llama.cpp if explicitly enabled (fail closed if unavailable)
+    if settings.llama_cpp_enabled:
+        return get_llama_cpp_adapter()
+
+    # LLAMA_CPP_ENABLED=false: skip llama.cpp, use Ollama (training-text default)
+
+    # Fallback to Ollama (disabled if agents_enabled=false)
     if not settings.agents_enabled:
         raise AgentUnavailableError("training_text_disabled")
+
     config = training_text_role_config()
     if not config.complete:
         raise AgentUnavailableError("training_text_unconfigured")
+
     adapter = _build_adapter(config)
     assert isinstance(adapter, TrainingTextAdapter)
     return adapter
@@ -246,7 +264,7 @@ def get_llama_cpp_adapter() :
     settings = get_settings()
     if not settings.llama_cpp_enabled:
         raise AgentUnavailableError("llama_cpp_provider_unconfigured")
-    
+
     from .inference_providers.llama_cpp_adapter import LlamaCppAdapter
     adapter = LlamaCppAdapter(
         settings.llama_cpp_url,
