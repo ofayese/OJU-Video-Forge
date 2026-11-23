@@ -1,41 +1,100 @@
 # llama.cpp Service Overlay for OJU Video Forge
-# Use: docker compose -f compose.yaml -f compose.dev.yaml -f compose.llamacpp.yaml config --quiet
-# This overlay adds optional llama.cpp inference support.
+# Use: docker compose --env-file <env> -f compose.yaml -f compose.dev.yaml -f compose.llamacpp.yaml config --quiet
+#
+# Optional training-text inference provider. Ollama remains the default; selecting
+# llama.cpp additionally requires TRAINING_TEXT_PROVIDER=llama_cpp *and*
+# LLAMA_CPP_ENABLED=true (see app/adapters.py). This overlay alone never changes the
+# live provider. Vision stays on the OJU Ollama service.
+#
+# The GGUF artifact is NOT downloaded here. The verified shards are bind-mounted
+# read-only from the host acquisition directory (Option A - no copy, no duplicate
+# ~4.36 GiB): see docs/operations/GGUF-QWEN2.5-7B-ACQUISITION-MANIFEST.md.
+# LLAMA_CPP_MODEL_DIR must contain both shards of the split GGUF.
 
 services:
   llama-cpp:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:f46a7938f84a62f7c2eba2dfc985d921cb54fb3ec7b4e729cec2cee2cbace609
+    # Pinned to the amd64 child of the OCI index for :server-cuda. The previous pin
+    # (sha256:f46a7938...) does not exist on ghcr.io and could never be pulled.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:ba7080b8221d35babe97e94b5adb3bbd3cca17d432aca5e3ba8d965e272c3f7c
     profiles: [gpu]
-    mem_limit: 8g
-    cpus: 4.0
+    # OJU hardening, matching x-common in compose.yaml.
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    init: true
     read_only: true
-    tmpfs: ['/tmp:rw,noexec,nosuid,size=64m']
+    pids_limit: 128
+    cpus: 4.0
+    # Docker Desktop's WSL2 VM exposes only ~4.8 GiB to the engine. The previous
+    # 8g limit exceeded that and could never be admitted. Sized for this VM;
+    # raise only after increasing the VM memory (out of scope here).
+    mem_limit: ${LLAMA_CPP_MEM_LIMIT:-3584m}
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    # No `ports:` - the server is reachable only on the internal inference networks.
+    expose:
+      - "8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: ["gpu"]
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "--model"
+      - "/models/${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
+      - "--ctx-size"
+      - "${LLAMA_CPP_CONTEXT_LENGTH:-4096}"
+      - "--parallel"
+      - "1"
+      - "--n-gpu-layers"
+      - "${LLAMA_CPP_N_GPU_LAYERS:-30}"
     environment:
-      # Model identity (required for provenance tracking)
-      - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m.gguf}
+      # Provenance identity. LLAMA_CPP_MODEL_DIGEST must be the GGUF artifact SHA-256
+      # recorded in the acquisition manifest - never a model name or an endpoint hash.
+      - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
       - LLAMA_CPP_MODEL_DIGEST=${LLAMA_CPP_MODEL_DIGEST:-}
-      - LLAMA_CPP_CONTEXT_LENGTH=${LLAMA_CPP_CONTEXT_LENGTH:-4096}
-      - LLAMA_CPP_N_GLOBS=${LLAMA_CPP_N_GLOBS:-1}
-      # Vision disabled until qualified (comment out once tested)
-      # - VISION_ENABLED=true
+      # Vision is not enabled for llama.cpp until the model is qualified.
     volumes:
-      - llama-cpp-models:/models:ro
-      - ./config/llamacpp-workflows:/workflows:ro
+      # Option A: read-only bind mount of the verified host directory. Both shards
+      # are visible side by side without copying ~4.36 GiB into a named volume.
+      - type: bind
+        source: ${LLAMA_CPP_MODEL_DIR:?set LLAMA_CPP_MODEL_DIR to the verified GGUF directory}
+        target: /models
+        read_only: true
     networks: [inference, agent-inference]
     healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://127.0.0.1:8080/v1/models']
-      interval: 10s
+      # The pinned image is distroless, so probe with the server binary itself.
+      test: ["CMD", "/llama.cpp/llama-server", "--help"]
+      interval: 30s
       timeout: 5s
-      retries: 5
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
     depends_on: []
 
-volumes:
-  llama-cpp-models: {}
+  # The API and worker must be able to reach llama-cpp on the private network. The
+  # service names and paths below are the values referenced by the factories.
+  api:
+    environment:
+      LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
+      LLAMA_CPP_URL: ${LLAMA_CPP_URL:-http://llama-cpp:8080}
+      LLAMA_CPP_MODEL: ${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
+      LLAMA_CPP_MODEL_DIGEST: ${LLAMA_CPP_MODEL_DIGEST:-}
 
-networks:
-  inference:
-    internal: true
-  agent-inference:
-    internal: true
+  render-worker:
+    environment:
+      LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
+      LLAMA_CPP_URL: ${LLAMA_CPP_URL:-http://llama-cpp:8080}
+      LLAMA_CPP_MODEL: ${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
+      LLAMA_CPP_MODEL_DIGEST: ${LLAMA_CPP_MODEL_DIGEST:-}
+
+volumes: {}
+
+# `inference` and `agent-inference` are declared in compose.yaml (both internal) and
+# must not be redefined here; only new networks belong in this overlay.
+#
+# The `llama-cpp-models` named volume was removed: it was never populated and the
+# read-only host bind mount above supersedes it. Do not reintroduce both - a named
+# volume and a bind mount on /models together would silently hide one another.
