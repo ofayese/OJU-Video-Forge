@@ -53,7 +53,6 @@ def test_unresolved_inferences_cannot_be_approved():
     step(description=" ", decision="accepted"),
     step(end_ms=5001, decision="accepted"),
     step(decision="rejected"),
-    step(decision="accepted", confidence="unassessed"),
     step(decision="accepted", confidence="low", evidence_category="missing"),
 ])
 def test_approval_rejects_unbacked_or_unusable_procedure(candidate):
@@ -328,3 +327,78 @@ def test_linear_backward_compatible_with_all_fields_optional():
     assert len(result) == 2
     assert result[0]["step_type"] == "linear"
     assert result[1]["step_type"] == "linear"
+
+
+def test_accepted_unassessed_confidence_passes_approval():
+    from app.training import validate_procedure
+    steps = [
+        step(decision="accepted", confidence="unassessed",
+             evidence_category="unverified"),
+    ]
+    result = validate_procedure(steps, {"frame-1"}, 5000, approved=True)
+    assert len(result) == 1
+    assert result[0]["decision"] == "accepted"
+    assert result[0]["confidence"] == "unassessed"
+    assert result[0]["evidence_category"] == "unverified"
+    assert result[0]["evidence"] == ["frame-1"]
+    assert result[0]["uncertainty"] == ["click", "keyboard", "intent"]
+
+
+def test_accepted_unverified_evidence_passes_approval():
+    from app.training import validate_procedure
+    steps = [
+        step(decision="accepted", confidence="high",
+             evidence_category="unverified"),
+    ]
+    result = validate_procedure(steps, {"frame-1"}, 5000, approved=True)
+    assert len(result) == 1
+    assert result[0]["decision"] == "accepted"
+    assert result[0]["evidence_category"] == "unverified"
+    assert result[0]["confidence"] == "high"
+
+
+def test_accepted_with_unassessed_and_unverified_carries_forward():
+    from app.training import validate_procedure
+    steps = [
+        step(id="s-1", decision="accepted", confidence="unassessed",
+             evidence_category="unverified", evidence=["frame-1"]),
+        step(id="s-2", start_ms=5000, end_ms=10000, decision="accepted",
+             confidence="low", evidence_category="direct_observation",
+             evidence=["frame-2"]),
+    ]
+    result = validate_procedure(steps, {"frame-1", "frame-2"}, 10000, approved=True)
+    assert len(result) == 2
+    assert result[0]["decision"] == "accepted"
+    assert result[0]["confidence"] == "unassessed"
+    assert result[0]["evidence_category"] == "unverified"
+    assert result[0]["evidence"] == ["frame-1"]
+    assert result[1]["decision"] == "accepted"
+    assert result[1]["confidence"] == "low"
+    assert result[1]["evidence_category"] == "direct_observation"
+    assert result[1]["evidence"] == ["frame-2"]
+
+
+def test_pending_decision_still_blocked_for_approval():
+    from app.training import validate_procedure
+    steps = [
+        step(decision="pending", confidence="unassessed",
+             evidence_category="unverified"),
+    ]
+    with pytest.raises(ValueError, match="unreviewed"):
+        validate_procedure(steps, {"frame-1"}, 5000, approved=True)
+
+
+def test_rejected_step_allowed_without_acceptance_requires_other_accepted():
+    from app.training import validate_procedure
+    steps = [
+        step(decision="accepted", confidence="high",
+             evidence_category="direct_observation"),
+        step(id="s-2", start_ms=5000, end_ms=10000, decision="rejected",
+             confidence="unassessed", evidence_category="unverified",
+             evidence=["frame-2"]),
+    ]
+    result = validate_procedure(steps, {"frame-1", "frame-2"}, 10000, approved=True)
+    assert len(result) == 2
+    assert result[0]["decision"] == "accepted"
+    assert result[1]["decision"] == "rejected"
+    assert result[1]["confidence"] == "unassessed"

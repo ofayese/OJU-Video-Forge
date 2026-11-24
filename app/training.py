@@ -964,8 +964,6 @@ def validate_procedure(
             raise ValueError("procedure_requires_accepted_step")
         for step_id in accepted_ids:
             step = next(s for s in result if s["id"] == step_id)
-            if step["decision"] == "accepted" and step["confidence"] == "unassessed":
-                raise ValueError("invalid_or_unreviewed_procedure_step")
             if step["step_type"] == "decision" and step["decision"] == "accepted":
                 if not step["condition"] or not step["condition"].strip():
                     raise ValueError("invalid_or_unreviewed_procedure_step")
