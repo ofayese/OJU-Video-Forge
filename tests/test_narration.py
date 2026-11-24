@@ -19,6 +19,7 @@ from app import api, narration, narration_jobs, training
 from app.auth import Actor, get_current_actor
 from app.config import Settings
 from app.core import (
+    Audit,
     Base,
     DispatchOutbox,
     Job,
@@ -61,7 +62,9 @@ def context(monkeypatch):
                     User(id="viewer", username="viewer", password_hash="unused"),
                     Project(id="project", owner="editor", name="Synthetic")])
         db.flush()
-        db.add_all([ProjectMembership(project_id="project", user_id="editor", role="editor"),
+        # The requesting fixture user owns this project, so the development
+        # self-review policy (owner-only) can apply to its script approvals.
+        db.add_all([ProjectMembership(project_id="project", user_id="editor", role="owner"),
                     ProjectMembership(project_id="project", user_id="viewer", role="viewer")])
         db.add(MediaAsset(id="source", project_id="project", filename="synthetic.mp4",
                           media_type="video/mp4", size_bytes=12, sha256="a" * 64,
@@ -69,6 +72,12 @@ def context(monkeypatch):
         db.commit()
     dispatches = []
     monkeypatch.setattr(api, "dispatch_outbox", lambda job_id: dispatches.append(job_id))
+    # The fixture's "editor" member also requested these synthetic narrations, so
+    # script approval runs under the explicit development self-review policy.
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(
+        app_env="development", dev_self_review_enabled=True,
+        dev_self_review_projects=["project"],
+    ))
     with TestClient(api.app) as client:
         yield client, sessions, dispatches
     api.app.dependency_overrides.clear()
@@ -174,6 +183,14 @@ def test_approval_is_revision_bound_and_edits_invalidate_it(context):
         first = db.query(NarrationRevision).filter_by(narration_id=narration_id, revision=1).one()
         assert first.approved_by == "editor"
         assert first.script[0]["text"] == "Synthetic blue screen."
+    # Separation of duties is explicit: the approval is recorded as a development
+    # self-review, not as an ordinary independent approval.
+    assert approved.json()["analysis"]["review_provenance"][-1]["policy"] == (
+        "development_self_review")
+    with sessions() as db:
+        row = db.get(Narration, narration_id)
+        actions = {item.action for item in db.query(Audit).filter_by(job_id=row.job_id)}
+        assert "script_approved:1:development_self_review" in actions
 
 
 def test_viewer_cannot_edit_approve_or_render_and_foreign_reader_is_denied(context):

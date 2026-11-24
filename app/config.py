@@ -53,6 +53,10 @@ class Settings(BaseModel):
     redis_url: str = "redis://localhost:6379/0"
     artifact_root: str = "/artifacts"
     review_workflow_enabled: bool = True
+    # Development-only separation-of-duties exception (ADR: AGENTS.md S9).
+    # Off by default; ignored unless app_env is "development".
+    dev_self_review_enabled: bool = False
+    dev_self_review_projects: list[str] = Field(default_factory=list)
     comfyui_url: str = "http://comfyui:8188"
     comfyui_enabled: bool = False
     forge_openwebui_token: str = Field(default="")
@@ -117,6 +121,11 @@ class Settings(BaseModel):
             "redis_url": os.getenv("REDIS_URL", "redis://localhost:6379/0"),
             "artifact_root": os.getenv("ARTIFACT_ROOT", "/artifacts"),
             "review_workflow_enabled": os.getenv("REVIEW_WORKFLOW_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+            "dev_self_review_enabled": os.getenv("DEV_SELF_REVIEW_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+            "dev_self_review_projects": [
+                value.strip() for value in os.getenv("DEV_SELF_REVIEW_PROJECTS", "").split(",")
+                if value.strip()
+            ],
             "comfyui_url": os.getenv("COMFYUI_URL", "http://comfyui:8188"),
             "comfyui_enabled": os.getenv("COMFYUI_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
             "forge_openwebui_token": os.getenv("FORGE_OPENWEBUI_TOKEN", ""),

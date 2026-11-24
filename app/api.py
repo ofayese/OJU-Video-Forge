@@ -482,6 +482,43 @@ def require_project_role(
     return project, role
 
 
+def dev_self_review_policy(db: Session, actor: Actor, project_id: str, narration) -> dict | None:
+    """Return the development self-review allowance for ``actor``, or None.
+
+    AGENTS.md S9 requires the reviewer to differ from the requester. A single
+    development environment may relax that for authorized project owners only:
+    the flag must be explicitly enabled, ``APP_ENV`` must be ``development``,
+    the project must be on the explicit allowlist, and the actor must be that
+    project's authenticated owner. Everything else about the review (membership,
+    narration/media identity, revision, evidence, audit) is unchanged - this only
+    decides whether acting as requester and reviewer in one person is permitted.
+    """
+    settings = get_settings()
+    if settings.app_env != "development" or not settings.dev_self_review_enabled:
+        return None
+    if project_id not in settings.dev_self_review_projects or actor.user_id is None:
+        return None
+    role = db.scalar(select(ProjectMembership.role).where(
+        ProjectMembership.project_id == project_id,
+        ProjectMembership.user_id == actor.user_id,
+    ))
+    if role != "owner":
+        return None
+    return {
+        "policy": "development_self_review",
+        "app_env": settings.app_env,
+        "project_id": project_id,
+        "actor_user_id": actor.user_id,
+        "requester_user_id": _narration_requester_user_id(db, narration),
+    }
+
+
+def _narration_requester_user_id(db: Session, narration) -> str | None:
+    """Record who requested the narration without mutating any existing row."""
+    job = db.get(Job, narration.job_id) if narration.job_id else None
+    return job.owner_principal_id if job is not None else None
+
+
 def _is_project_membership_conflict(exc: IntegrityError) -> bool:
     original = exc.orig
     if (
@@ -2190,6 +2227,13 @@ def approve_narration(
         NarrationRevision.narration_id == row.id, NarrationRevision.revision == row.revision))
     if not revision or not any(item["text"].strip() for item in revision.script):
         raise HTTPException(422, "Author at least one narration segment before approval")
+    self_review = None
+    if revision.editor_id == actor.user_id:
+        # The requester is also the editor of this revision: AGENTS.md S9 requires
+        # a different reviewer unless the explicit development policy allows it.
+        self_review = dev_self_review_policy(db, actor, project_id, row)
+        if self_review is None:
+            raise HTTPException(403, "The reviewer must differ from the requester")
     if payload.decision == "approved":
         if row.options.get("workflow") == "silent_training":
             module = row.analysis.get("training_module")
@@ -2238,7 +2282,22 @@ def approve_narration(
     else:
         row.approved_revision = None
         row.stage = "script_rejected"
-    db.add(Audit(job_id=row.job_id, actor=actor.name, action=f"script_{payload.decision}:{row.revision}"))
+    action = f"script_{payload.decision}:{row.revision}"
+    if self_review is not None:
+        action = f"{action}:development_self_review"
+        row.analysis = {
+            **row.analysis,
+            "review_provenance": [
+                *row.analysis.get("review_provenance", []),
+                {
+                    **self_review,
+                    "revision": row.revision,
+                    "decision": payload.decision,
+                    "at": datetime.now(UTC).isoformat(),
+                },
+            ],
+        }
+    db.add(Audit(job_id=row.job_id, actor=actor.name, action=action))
     db.commit()
     return _narration_result(db, row)
 
