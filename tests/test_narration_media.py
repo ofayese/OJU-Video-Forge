@@ -104,3 +104,37 @@ def test_mux_h264_aac_profile_reencodes_to_h264(tmp_path):
 def test_mux_invalid_render_profile_rejected():
     with pytest.raises(ValueError, match="render_profile"):
         narration.NarrationOptions(render_profile="invalid_profile")
+
+
+def test_frame_rate_tolerance_accepts_remux_jitter_and_rejects_real_change():
+    # The observed real-source values: VFR mean shifts slightly under remux.
+    assert narration._frame_rate_close("15405000/1345187", "2054000/180181")
+    # Identical rates compare equal.
+    assert narration._frame_rate_close("30/1", "30/1")
+    # A cadence change large enough to matter for narration timing is refused.
+    assert not narration._frame_rate_close("30/1", "12/1")
+    # Unparseable or absent values must not silently pass as a match.
+    assert not narration._frame_rate_close("N/A", "30/1")
+    assert narration._frame_rate_close(None, None)
+
+
+def test_mux_preserves_variable_frame_rate_source(tmp_path):
+    """A VFR source must remux losslessly instead of failing geometry validation."""
+    source = tmp_path / "vfr.mp4"
+    def check():
+        return None
+    # Build a deliberately non-constant frame rate: 12 fps base with dropped frames.
+    narration.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                   "color=c=blue:s=160x90:r=12", "-f", "lavfi", "-i", "sine=frequency=440",
+                   "-t", "2", "-vf", "select='not(mod(n,3))',setpts=N/FRAME_RATE/TB",
+                   "-c:v", _h264_encoder(), "-threads", "1", "-c:a", "aac", "-fps_mode", "vfr",
+                   str(source)], check)
+    source_probe = narration.probe(source, check)
+    source_video = next(s for s in source_probe["streams"] if s.get("codec_type") == "video")
+    output = tmp_path / "derived.mp4"
+    result = narration.mux(source, None, output, source_probe,
+                           narration.NarrationOptions(audio_mode="preserve"), check)
+    derived = next(s for s in result["streams"] if s.get("codec_type") == "video")
+    assert narration._frame_rate_close(source_video.get("avg_frame_rate"),
+                                       derived.get("avg_frame_rate"))
+    assert narration.video_hash(source, check) == narration.video_hash(output, check)

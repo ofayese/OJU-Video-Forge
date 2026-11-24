@@ -868,6 +868,33 @@ def video_hash(path: Path, check: Callable[[], None]) -> str:
     )
 
 
+def _frame_rate_close(source_rate, derived_rate, tolerance: float = 0.05) -> bool:
+    """Compare ``avg_frame_rate`` values given as ffprobe ``num/den`` strings.
+
+    A remux of a variable-frame-rate source shifts the duration-weighted mean
+    slightly. Values within ``tolerance`` (5%) are the same cadence for narration
+    timing purposes; anything larger is a real change and must be refused.
+    """
+    def parse(value):
+        if value in (None, "", "N/A"):
+            return None
+        try:
+            numerator, denominator = str(value).split("/", 1)
+            denominator_value = float(denominator)
+            if denominator_value == 0:
+                return None
+            return float(numerator) / denominator_value
+        except (TypeError, ValueError):
+            return None
+
+    source_value, derived_value = parse(source_rate), parse(derived_rate)
+    if source_value is None or derived_value is None:
+        return source_value is derived_value
+    if source_value == 0 or derived_value == 0:
+        return source_value == derived_value
+    return abs(source_value - derived_value) / max(source_value, derived_value) <= tolerance
+
+
 def audio_hash(path: Path, check: Callable[[], None]) -> str:
     return _parse_hash_output(
         run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0",
@@ -933,9 +960,16 @@ def mux(source: Path, audio: Path | None, output: Path, metadata: dict,
     run(args, check, 180)
     result = probe(output, check)
     derived = next(item for item in result["streams"] if item["codec_type"] == "video")
-    for field in ("width", "height", "sample_aspect_ratio", "avg_frame_rate"):
+    for field in ("width", "height", "sample_aspect_ratio"):
         if video.get(field) != derived.get(field):
             raise NarrationError("derived_video_geometry_or_timing_changed")
+    # avg_frame_rate is a duration-weighted mean over the frames present, not a
+    # declared property. Remuxing a variable-frame-rate source legitimately
+    # changes it (the MP4 timebase quantises frame timestamps), so it is compared
+    # with a tolerance instead of exactly. A frame-rate change large enough to
+    # matter for narration timing is still refused here.
+    if not _frame_rate_close(video.get("avg_frame_rate"), derived.get("avg_frame_rate")):
+        raise NarrationError("derived_video_geometry_or_timing_changed")
     if abs(float(result["format"]["duration"]) - duration) > 0.15:
         raise NarrationError("derived_video_duration_changed")
     if not options.render_annotations and video_hash(source, check) != video_hash(output, check):

@@ -17,6 +17,23 @@ $harness = Join-Path $PSScriptRoot 'smoke_narration_runtime.py'
 $start = [datetime]::UtcNow
 $process = $null
 $generatorProcess = $null
+# Windows PowerShell 5.1 has no ProcessStartInfo.ArgumentList (PowerShell 7+ only),
+# so build the command line explicitly when it is absent. Arguments are wrapped in
+# double quotes; none of these values end in a backslash, so no escape is needed.
+function Add-ProcessArgument {
+    param($Info, [string]$Argument)
+    if ($null -ne $Info.PSObject.Properties['ArgumentList'] -and $null -ne $Info.ArgumentList) {
+        [void]$Info.ArgumentList.Add($Argument)
+        return
+    }
+    $quoted = '"' + $Argument + '"'
+    if ([string]::IsNullOrEmpty($Info.Arguments)) {
+        $Info.Arguments = $quoted
+    }
+    else {
+        $Info.Arguments = $Info.Arguments + ' ' + $quoted
+    }
+}
 $inspect = $null
 
 try {
@@ -82,7 +99,7 @@ try {
         '/output/video.mp4'
     )
     foreach ($argument in $fixtureArguments) {
-        [void]$generatorInfo.ArgumentList.Add($argument)
+        Add-ProcessArgument -Info $generatorInfo -Argument $argument
     }
     $generatorProcess = [System.Diagnostics.Process]::new()
     $generatorProcess.StartInfo = $generatorInfo
@@ -165,7 +182,7 @@ try {
         $Image, '/opt/forge/smoke_narration_runtime.py'
     )
     foreach ($argument in $arguments) {
-        [void]$startInfo.ArgumentList.Add($argument)
+        Add-ProcessArgument -Info $startInfo -Argument $argument
     }
 
     $process = [System.Diagnostics.Process]::new()
