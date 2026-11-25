@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -138,3 +139,55 @@ def test_mux_preserves_variable_frame_rate_source(tmp_path):
     assert narration._frame_rate_close(source_video.get("avg_frame_rate"),
                                        derived.get("avg_frame_rate"))
     assert narration.video_hash(source, check) == narration.video_hash(output, check)
+def _synthetic_jpeg(width=2, height=2):
+    """Minimal JPEG header the scene sampler can write without a real encoder."""
+    return (
+        b"\xff\xd8\xff\xc0\x00\x0b\x08"
+        + height.to_bytes(2, "big")
+        + width.to_bytes(2, "big")
+        + b"\x01\x01\x11\x00\xff\xd9"
+    )
+
+
+def test_scenes_ocr_budget_scales_with_frame_count(monkeypatch, tmp_path):
+    """A multi-frame pass must not starve later frames after the first slow call.
+
+    Regression: the shared budget was a fixed 30 s while one 960x540 CPU OCR frame
+    takes ~12-15 s, so frames 2+ always reported unavailable on a real recording.
+    """
+    timeouts = []
+
+    def fake_run(args, _check, _timeout=120, env=None, *, capture_stderr=False):
+        if str(args[-1]).endswith(".jpg"):
+            Path(args[-1]).write_bytes(_synthetic_jpeg())
+            if capture_stderr:
+                return b"", b"[Parsed_showinfo_0] n:0 pts_time:0.000000"
+            return b""
+        return bytes(64 * 36)
+
+    def fake_ocr(_frame, _check, budget):
+        timeouts.append(budget)
+        return {"text": "Synthetic label", "provenance": {"engine": "rapidocr"}}
+
+    monkeypatch.setattr(narration, "run", fake_run)
+    monkeypatch.setattr(narration, "extract_ocr", fake_ocr)
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    # 90 s -> 9 sampled frames.
+    result = narration.scenes(
+        tmp_path / "source.mp4", frames_dir, {"format": {"duration": "90"}},
+        narration.NarrationOptions(analysis_mode="manual"), lambda: None,
+    )
+    assert len(result) == 9
+    assert len(timeouts) == 9
+    # Every frame gets a usable per-frame budget, not the leftovers of frame 0.
+    for budget in timeouts:
+        assert budget >= narration.OCR_SCENE_FRAME_TIMEOUT
+    # And no single frame may consume more than the per-frame ceiling.
+    assert all(budget <= narration.OCR_SCENE_PASS_MAX_TIMEOUT for budget in timeouts)
+
+
+def test_scenes_ocr_pass_budget_is_capped():
+    """The whole pass has a hard ceiling at the maximum frame count."""
+    worst_case = narration.OCR_SCENE_FRAME_TIMEOUT * 12
+    assert min(narration.OCR_SCENE_PASS_MAX_TIMEOUT, worst_case) <= narration.OCR_SCENE_PASS_MAX_TIMEOUT

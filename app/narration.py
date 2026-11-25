@@ -40,6 +40,12 @@ OCR_MAX_RESPONSE_BYTES = 64 * 1024
 OCR_MAX_TEXT_CHARS = 4000
 OCR_REQUEST_TIMEOUT = 30.0
 OCR_SCENES_TIMEOUT = 30.0
+# Per-frame ceiling for one scene OCR call, and the ceiling for the whole pass.
+# The pass budget must scale with the frame count: a single realistic frame takes
+# ~12-15 s on the CPU Docling service at 960x540, so a fixed 30 s gate let one
+# frame starve every later frame of the same recording.
+OCR_SCENE_FRAME_TIMEOUT = 30.0
+OCR_SCENE_PASS_MAX_TIMEOUT = 600.0
 OCR_CANCEL_POLL_INTERVAL = 0.05
 OCR_MODEL_SHA256 = {
     "PP-OCRv6_det_small.onnx": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
@@ -650,8 +656,9 @@ def scenes(source: Path, directory: Path, metadata: dict, options: NarrationOpti
     count = min(12, max(1, math.ceil(duration / 10)))
     output = []
     previous = None
-    # Share an OCR-only budget so sequential frames cannot multiply the timeout.
-    ocr_remaining = OCR_SCENES_TIMEOUT
+    # One OCR budget for the whole pass so a slow service cannot multiply the total
+    # wait, but sized per frame so early frames cannot starve later ones.
+    ocr_remaining = min(OCR_SCENE_PASS_MAX_TIMEOUT, OCR_SCENE_FRAME_TIMEOUT * count)
     for index in range(count):
         check()
         seconds = Decimal(str(duration)) * index / count
@@ -698,7 +705,7 @@ def scenes(source: Path, directory: Path, metadata: dict, options: NarrationOpti
             try:
                 if ocr_remaining <= 0:
                     raise NarrationError("ocr_service_timeout")
-                ocr_result = extract_ocr(frame, check, ocr_remaining)
+                ocr_result = extract_ocr(frame, check, min(ocr_remaining, OCR_SCENE_FRAME_TIMEOUT))
                 ocr_status = "complete" if ocr_result["text"] else "no_text"
             except (NarrationError, httpx.HTTPError, json.JSONDecodeError) as exc:
                 check()

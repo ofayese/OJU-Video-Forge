@@ -1,0 +1,30 @@
+# Corrected narration + development self-review overlay.
+#
+# PREPARED ONLY. Do not apply until the owner authorises replacement; applying it
+# recreates exactly two services (api, render-worker) and leaves dispatcher,
+# postgres, redis, ollama and every volume untouched.
+#
+# Usage (from the repository root, with the normal stack overlay):
+#   docker compose --env-file .env -f compose.yaml -f compose.dev.yaml \
+#     -f compose.ollama.yaml -f compose.narration.yaml \
+#     -f compose.deploy-corrected-narration.yaml up -d api render-worker
+#
+# Images are pinned by immutable ID. Rebuild them with the same OCI_REVISION.
+services:
+  api:
+    image: oju-video-forge-api:checkpoint-c8333d1
+    environment:
+      APP_ENV: development
+      DEV_SELF_REVIEW_ENABLED: "true"
+      # Exactly one project. Empty or "*" is never valid for this exception.
+      DEV_SELF_REVIEW_PROJECTS: fa2300f6-2704-4d9b-9c6d-4e6f390261a3
+    # Unchanged from compose.yaml: gosu entrypoint drops to forge (uid 10001).
+    # No ports, networks, mounts, healthcheck, or queue settings are altered here.
+
+  render-worker:
+    image: oju-video-forge-render-worker:asr-c8333d1
+    # The ASR mount, NARRATION_ASR_MODEL and the narration-ocr network come from
+    # compose.narration.yaml; this file only pins the qualified image.
+    # - stays on the `video` queue (app.worker default)
+    # - keeps USER 10001:10001 from the image
+    # - keeps artifacts/uploads/telemetry mounts from compose.yaml
