@@ -7,6 +7,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from contextlib import nullcontext
 from pathlib import Path
 
 import httpx
@@ -100,6 +101,42 @@ def _validate_generation_stage_provenance(
 
 
 
+# Phases whose work is genuinely a heavy-inference / model transition. These keep
+# the signed-telemetry admission gate and the shared Redis lease.
+HEAVY_INFERENCE_PHASES = frozenset({"training_draft", "voice_preview"})
+
+
+# Phases that run non-model media work (FFmpeg frame extraction, remote Docling OCR,
+# espeak-ng synthesis). Whether they need admission depends on the job's options, so
+# it is decided per job by `requires_heavy_inference_admission`.
+CPU_MODEL_PHASES = frozenset({"analysis", "synthesize", "render"})
+
+
+def requires_heavy_inference_admission(phase, options) -> bool:
+    """Classify whether this narration job mutates GPU/model admission.
+
+    Fails closed: an unknown phase, or an options blob that is not a mapping, is
+    treated as admission-controlled. The classification is derived from the
+    *persisted* job options, never from request JSON sent by a client, and it can
+    never exempt a call that actually reaches a model -- ASR is opted in by phase
+    and workflow here, and vision keeps its own per-frame guard at the inference
+    boundary (`narration.py`).
+    """
+    if phase in HEAVY_INFERENCE_PHASES:
+        return True
+    if phase not in CPU_MODEL_PHASES:
+        return True
+    if not isinstance(options, dict):
+        return True
+    # Vision is heavy Ollama inference and is additionally lease-gated per frame.
+    if options.get("vision") is not False:
+        return True
+    # Speech transcription loads a local CPU Whisper model for a spoken source.
+    if phase == "analysis" and options.get("workflow") != "silent_training":
+        return True
+    return False
+
+
 def heavy_inference_context(purpose, check, *, wait_seconds=30, ttl_seconds=300):
     """Authoritative admission boundary for OJU heavy inference/model transitions."""
     return heavy_inference_lease(
@@ -142,7 +179,22 @@ def execute(db, job, check):
     options = media.NarrationOptions.model_validate(row.options)
     if asset.size_bytes > 512 * 1024 * 1024:
         raise media.NarrationError("source_size_limit")
-    with tempfile.TemporaryDirectory(prefix="narration-") as work:
+    # Admission is acquired here, at the phase that actually consumes the resource,
+    # rather than unconditionally around every narration job. CPU-only silent
+    # training (frame extraction + remote Docling OCR) therefore does not fail on
+    # unrelated GPU telemetry, while every model-touching path still takes the
+    # signed-telemetry gate and the shared Redis lease.
+    admission = (
+        heavy_inference_context(
+            f"narration:{job.spec.get('phase', 'unknown')}",
+            check,
+            wait_seconds=5,
+            ttl_seconds=3900,
+        )
+        if requires_heavy_inference_admission(job.spec.get("phase"), options.model_dump())
+        else nullcontext()
+    )
+    with admission, tempfile.TemporaryDirectory(prefix="narration-") as work:
         directory = Path(work)
         metadata = media.probe(source, check)
         if not any(item["codec_type"] == "video" for item in metadata["streams"]):

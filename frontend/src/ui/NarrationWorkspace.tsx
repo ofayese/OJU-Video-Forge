@@ -40,6 +40,7 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
   const [workflow, setWorkflow] = useState("narration");
   const [ocr, setOcr] = useState(true);
   const [vision, setVision] = useState(false);
+  const visionTouched = useRef(false);
   const [style, setStyle] = useState("instructional");
   const [instructions, setInstructions] = useState("");
   const [objectives, setObjectives] = useState("");
@@ -167,6 +168,15 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
     clearUrls(); setDirty(true);
     setScript((items) => items.map((item, i) => i === index ? { ...item, ...patch } : item));
   }
+  // A newly opened form defaults to the CPU-only path. Selecting speech
+  // transcription opts in to the local Whisper model explicitly; nothing here
+  // overrides a choice the operator has already made in this form.
+  function chooseAnalysisMode(next: string) {
+    setMode(next);
+    if (next === "manual" && workflow !== "silent_training" && !visionTouched.current) {
+      setVision(false);
+    }
+  }
   return <section className="panel" aria-labelledby="narration-heading">
     <h2 id="narration-heading">Narrate existing video</h2>
     <p>Preserves the uploaded visuals. CPU speech/OCR require the optional narration worker.
@@ -191,14 +201,24 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
         <option value="silent_training">Silent recording to training module</option>
       </select></label>
       <label>Analysis mode<select value={workflow === "silent_training" ? "manual" : mode}
-        disabled={workflow === "silent_training"} onChange={(event) => setMode(event.target.value)}>
+        disabled={workflow === "silent_training"} onChange={(event) => chooseAnalysisMode(event.target.value)}>
         <option value="transcript">Speech transcription (local model required)</option>
         <option value="manual">Manual script + sampled scenes (no ASR)</option>
       </select></label>
+      <p role="note">Selected workflow: <strong>{workflow === "silent_training"
+        ? "Silent recording to training module" : "Narrate existing video"}</strong>
+        {" \u00b7 "}analysis mode: <strong>{workflow === "silent_training" ? "manual (no ASR)" : mode}</strong>
+        {" \u00b7 "}OCR: <strong>{ocr ? "on" : "off"}</strong>
+        {" \u00b7 "}vision: <strong>{vision ? "ON (GPU)" : "off"}</strong></p>
       <label><input type="checkbox" checked={ocr} onChange={(event) => setOcr(event.target.checked)} />
         Extract on-screen text with private Docling RapidOCR</label>
-      <label><input type="checkbox" checked={vision} onChange={(event) => setVision(event.target.checked)} />
+      <label><input type="checkbox" checked={vision} onChange={(event) => {
+        visionTouched.current = true;
+        setVision(event.target.checked);
+      }} />
         Analyze up to six frames using a configured local vision model</label>
+      {vision && <p role="alert">GPU vision is enabled. This submission requires fresh signed host
+        telemetry and the heavy-inference lease, and will fail closed if admission is unavailable.</p>}
       <label>Narration style<select value={style} onChange={(event) => setStyle(event.target.value)}>
         <option value="instructional">Instructional</option><option value="documentary">Documentary</option>
         <option value="concise_technical">Concise technical explanation</option>

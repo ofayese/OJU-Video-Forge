@@ -73,4 +73,19 @@ describe("source narration", () => {
     expect(html).not.toContain("Narrated source video");
     expect(html).not.toContain("Generate AI video");
   });
+  it("defaults a new form to OCR on and GPU vision off", () => {
+    const html = renderToStaticMarkup(<NarrationWorkspace projectId="project" token="synthetic"
+      media={[]} onActivate={() => undefined} />);
+    // OCR checkbox is rendered checked; vision checkbox is rendered unchecked.
+    expect(html).toContain("OCR: <strong>on</strong>");
+    expect(html).toContain("vision: <strong>off</strong>");
+    expect(html).not.toContain("GPU vision is enabled");
+  });
+  it("states the selected workflow and processing modes before submission", () => {
+    const html = renderToStaticMarkup(<NarrationWorkspace projectId="project" token="synthetic"
+      media={[]} onActivate={() => undefined} />);
+    expect(html).toContain("Selected workflow:");
+    expect(html).toContain("analysis mode:");
+    expect(html).toContain("Silent recording to training module");
+  });
 });
