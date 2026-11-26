@@ -22,6 +22,34 @@ boundaries as human contributors.
 See [VS Code custom agent documentation](https://code.visualstudio.com/docs/copilot/customization/custom-agents)
 and [custom instruction documentation](https://code.visualstudio.com/docs/copilot/customization/custom-instructions).
 
+## Never run write-capable workflows against live data
+
+A diagnostic probe once called `narration_jobs.execute()` with a session bound to the
+running PostgreSQL instance. The probe stubbed `stage()` and called `db.rollback()`,
+but `execute()` commits inside its own phase bodies, so synthetic analysis and
+narration revisions were persisted into a real project
+(`docs/incidents/INC-2026-11-26-narration-probe-write.md`). Treat these as hard rules:
+
+- Never execute a write-capable workflow entry point (`execute`, job handlers, API
+  route functions, migration helpers) against a production database during a read-only
+  investigation. Reachability questions are answered by unit tests with mocked ORM
+  fixtures, or by an isolated disposable database.
+- Never assume `db.rollback()` reverses work done by called functions. A callee that
+  commits ends the transaction you thought you were holding.
+- Never rely on mocking one ORM helper (`stage`, `register`) to make a workflow
+  read-only. Enumerate every commit boundary in the call graph first.
+- Use an isolated disposable database and a throwaway artifact volume for integration
+  tests; use mocked ORM fixtures for unit tests.
+- Do not mount production PostgreSQL credentials or production artifact volumes into a
+  test harness, probe, or one-off container.
+- Inspect transaction and commit boundaries before executing diagnostic code against
+  any shared environment.
+- Any repair of production data requires explicit owner authorization; never attempt a
+  self-directed fix after an unintended write.
+
+When a diagnostic needs live data, capture it with read-only queries (`SELECT`, file
+hashes, `docker inspect`) and analyse it outside the application's write paths.
+
 ## Application agent boundary
 
 The application agent adapter is disabled by default. The experimental local Ollama
