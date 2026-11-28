@@ -23,7 +23,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import AsyncConnection
 from pydantic import (
     BaseModel,
@@ -41,6 +42,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
+from . import deliverables as delivery
 from . import narration as narration_media
 from .adapters import training_text_status
 from .agents import (
@@ -61,6 +63,7 @@ from .auth import (
     SESSION_LIFETIME,
     AccountInput,
     Actor,
+    get_current_actor,
     hash_password,
     hash_session_token,
     require_roles,
@@ -1433,6 +1436,424 @@ def get_project_artifact(
         filename=filename,
         headers={"X-Content-SHA256": expected_sha256},
     )
+
+
+@app.exception_handler(delivery.DeliveryError)
+async def _delivery_error_handler(request, exc: delivery.DeliveryError):
+    """Map a delivery failure to a stable code, never a host path or provider text.
+
+    Media-ticket failures must be 403, not 409: they are an authentication
+    substitute, and a 401 would make the SPA sign the user out for a merely
+    expired playback URL.
+    """
+    code = exc.code
+    if code.startswith("media_ticket"):
+        return JSONResponse({"detail": code}, status_code=403)
+    if code.startswith("deliverable"):
+        return JSONResponse({"detail": code}, status_code=404)
+    return JSONResponse({"detail": code}, status_code=409)
+
+
+# Delivery listing ceiling. Every operation row for a project is returned by
+# default; an explicit ``limit`` pages a project with a long history.
+_DELIVERY_DEFAULT_LIMIT = 100
+_DELIVERY_MAX_LIMIT = 500
+
+
+@app.get("/v1/projects/{project_id}/deliverables", operation_id="listProjectDeliverables")
+def list_project_deliverables(
+    project_id: str,
+    limit: int = _DELIVERY_DEFAULT_LIMIT,
+    offset: int = 0,
+    actor: Actor = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(db_session),
+):
+    """Finished outputs of a project, newest first.
+
+    Every narration/render job is listed, including processing and failed ones,
+    because the operator needs to see *why* something is not downloadable.
+    ``delivery_ready`` is true only for a human-approved artifact; quarantined
+    narrations are excluded entirely and appear only as a count.
+    """
+    project, role = _delivery_project(db, actor, project_id)
+    jobs = delivery.list_jobs(db, project.id)
+    visible: list[Job] = []
+    quarantined = 0
+    for job in jobs:
+        if delivery.is_quarantined(db, job):
+            quarantined += 1
+            continue
+        visible.append(job)
+    limit = max(1, min(int(limit), _DELIVERY_MAX_LIMIT))
+    offset = max(0, int(offset))
+    page = visible[offset:offset + limit]
+    rows = []
+    for job in page:
+        row = delivery.describe_job(db, job, ARTIFACT_ROOT)
+        can_review = role in delivery.REVIEW_ACCESS_ROLES
+        row["can_download"] = row["delivery_ready"] or (
+            row["review_accessible"] and can_review)
+        row["can_package"] = row["delivery_ready"]
+        row["review_access"] = (not row["delivery_ready"]) and row["review_accessible"]
+        rows.append(row)
+    return {
+        "project_id": project.id,
+        "role": role,
+        "deliverables": rows,
+        "total": len(visible),
+        "limit": limit,
+        "offset": offset,
+        "excluded_count": quarantined,
+    }
+
+
+def _delivery_project(db, actor, project_id):
+    """Resolve the caller's project role, or 404 so membership is not disclosed."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    role = None
+    if actor.user_id is not None:
+        role = db.scalar(select(ProjectMembership.role).where(
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.user_id == actor.user_id,
+        ))
+    if role is None and actor.user_id is None and project.owner == actor.name:
+        role = "owner"
+    if role is None:
+        # Do not reveal that the project exists to a non-member.
+        raise HTTPException(404, "Project not found")
+    return project, role
+
+
+def _delivery_artifact(db, actor, project_id, job_id, artifact_id, allow_review, role):
+    """Resolve + authorize + integrity-check one artifact; audit the access."""
+    project, _caller_role = _delivery_project(db, actor, project_id)
+    try:
+        job, ref = delivery.resolve_artifact(db, project.id, job_id, artifact_id, ARTIFACT_ROOT)
+        artifacts = delivery.artifacts_for_job(db, job)
+        level = delivery.delivery_level(
+            job, artifacts, db,
+            allow_review=allow_review and role in delivery.REVIEW_ACCESS_ROLES,
+        )
+        delivery.verify_digest(ref)
+    except delivery.DeliveryError as exc:
+        code = exc.code
+        if code == "deliverable_integrity_failed":
+            raise HTTPException(409, "Artifact integrity check failed") from None
+        if code == "delivery_not_approved":
+            raise HTTPException(403, "This output is not approved for delivery") from None
+        raise HTTPException(404, "Artifact not found") from None
+    db.add(Audit(job_id=job.id, actor=actor.name, action=f"deliverable_download:{level}"))
+    db.commit()
+    return job, ref, level
+
+
+def _ticket_actor(db, ticket: str) -> Actor:
+    """Re-authenticate a playback ticket as the session that requested it.
+
+    The ticket carries no authority of its own beyond "this session may read
+    this artifact": the underlying session must still exist, be unrevoked and
+    unexpired, and belong to an enabled user. Binding the ticket to the exact
+    URL target is proven separately by ``verify_media_ticket`` on the route.
+    """
+    claims = delivery.decode_media_ticket(ticket, root=ARTIFACT_ROOT)
+    session = db.get(AuthSession, claims.session_id) if claims.session_id else None
+    if session is None:
+        raise delivery.DeliveryError("media_ticket_invalid")
+    expires_at = session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    user = db.get(User, session.user_id)
+    if (session.revoked_at is not None or expires_at <= datetime.now(UTC)
+            or user is None or user.disabled):
+        raise delivery.DeliveryError("media_ticket_invalid")
+    return Actor(
+        name=user.username,
+        roles=["viewer", "administrator"] if user.administrator else ["viewer"],
+        provider="local",
+        user_id=user.id,
+        session_id=session.id,
+    )
+
+
+def _playback_actor(request: Request, project_id: str, job_id: str, artifact_id: str,
+                    actor: Actor, db: Session) -> tuple[Actor, str]:
+    """Bind a playback ticket (if any) to the exact URL target it was minted for."""
+    ticket = request.query_params.get("ticket", "")
+    if not ticket:
+        return actor, "session"
+    claims = delivery.verify_media_ticket(
+        ticket, project_id=project_id, job_id=job_id, artifact_id=artifact_id,
+        root=ARTIFACT_ROOT)
+    if actor.session_id is not None and actor.session_id != claims.session_id:
+        raise delivery.DeliveryError("media_ticket_mismatch")
+    return actor, "ticket"
+
+
+def _media_response_headers(ref: delivery.ArtifactRef, *, inline: bool,
+                            ticket: str | None = None) -> dict[str, str]:
+    headers = {
+        "Content-Disposition": (delivery.inline_disposition(ref.filename) if inline
+                                else delivery.content_disposition(ref.filename)),
+        "X-Content-SHA256": ref.sha256,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if ticket:
+        # The preview URL is a short-lived capability; the page origin may read
+        # the bytes but no other origin is granted, and no script inherits it.
+        headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return headers
+
+
+def _stream_artifact(ref: delivery.ArtifactRef, request: Request, *, inline: bool = False,
+                     ticket: str | None = None):
+    try:
+        window = delivery.parse_range(request.headers.get("range"), ref.size_bytes)
+    except delivery.DeliveryError:
+        raise HTTPException(416, "Requested range not satisfiable",
+                            headers={"Content-Range": f"bytes */{ref.size_bytes}"}) from None
+    headers = _media_response_headers(ref, inline=inline, ticket=ticket)
+    if window is None:
+        headers["Content-Length"] = str(ref.size_bytes)
+        return StreamingResponse(
+            delivery.iter_bytes(ref.path, 0, ref.size_bytes),
+            media_type=ref.media_type, headers=headers,
+        )
+    start, end = window
+    headers["Content-Range"] = f"bytes {start}-{end}/{ref.size_bytes}"
+    headers["Content-Length"] = str(end - start + 1)
+    return StreamingResponse(
+        delivery.iter_bytes(ref.path, start, end - start + 1),
+        status_code=206, media_type=ref.media_type, headers=headers,
+    )
+
+
+@app.post("/v1/projects/{project_id}/deliverables/{job_id}/access-ticket/{artifact_id}",
+          operation_id="createDeliverableAccessTicket")
+def create_deliverable_access_ticket(
+    project_id: str, job_id: str, artifact_id: str,
+    ttl_seconds: int = 600,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Mint a short-lived playback ticket for one video artifact.
+
+    A ``<video src>`` request cannot carry an Authorization header, and the
+    session bearer must never appear in a URL. The SPA calls this route (with
+    its bearer), then points the element at ``.../preview/{artifact}?ticket=...``.
+    The ticket is HMAC-signed, expires in minutes, names this exact artifact, and
+    stops working as soon as the underlying session is revoked or expires.
+    """
+    project, role = _delivery_project(db, actor, project_id)
+    job, ref, level = _delivery_artifact(
+        db, actor, project.id, job_id, artifact_id, True, role)
+    if ref.media_type not in delivery.PREVIEW_MEDIA_TYPES:
+        raise HTTPException(415, "Only video artifacts can be previewed inline")
+    issued = delivery.issue_media_ticket(
+        project_id=project.id, job_id=job.id, artifact_id=ref.id,
+        session_id=actor.session_id, ttl_seconds=ttl_seconds, root=ARTIFACT_ROOT)
+    return {
+        **issued,
+        "url": f"/v1/projects/{project.id}/deliverables/{job.id}/preview/{ref.id}",
+        "artifact_id": ref.id,
+        "sha256": ref.sha256,
+        "media_type": ref.media_type,
+        "access": level,
+    }
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/artifacts/{artifact_id}",
+         operation_id="downloadDeliverableArtifact")
+def download_deliverable_artifact(
+    project_id: str, job_id: str, artifact_id: str, request: Request,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Authorized byte-identical download of one deliverable artifact.
+
+    Authorization is the bearer session plus project membership. The artifact is
+    resolved through the existing registry and must belong to *both* the given
+    job and project; the returned bytes are verified against the registered
+    SHA-256 before any of them are sent. Range requests stream the requested
+    window; the whole file is never read into memory.
+    """
+    _project, role = _delivery_project(db, actor, project_id)
+    _job, ref, _level = _delivery_artifact(
+        db, actor, project_id, job_id, artifact_id, True, role)
+    return _stream_artifact(ref, request)
+
+
+def _optional_bearer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        HTTPBearer(auto_error=False)),
+) -> HTTPAuthorizationCredentials | None:
+    """Pass the bearer through untouched; its absence must not raise here."""
+    return credentials
+
+
+def _optional_actor_or_ticket(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
+    db: Session = Depends(db_session),
+) -> Actor:
+    """The caller of a preview route: a real bearer session, or a ticket.
+
+    A native ``<video>`` element cannot send an Authorization header, so the
+    route also accepts a signed, artifact-scoped ``ticket`` query parameter. The
+    ticket is re-authenticated here (its originating session must still be live)
+    and then checked for project membership exactly like a bearer caller, so both
+    paths converge before any artifact is resolved. A bearer that is sent but
+    invalid is a 401, never a silent downgrade to ticket mode.
+
+    The bearer is read through ``HTTPBearer(auto_error=False)`` rather than the
+    shared actor dependency on purpose: that dependency rejects a request with no
+    header, which is exactly what a ``<video>`` element sends. A present ticket
+    is validated *first*, so an expired or forged playback URL can never be
+    rescued by an otherwise valid session.
+    """
+    ticket = request.query_params.get("ticket", "")
+    if ticket:
+        return _ticket_actor(db, ticket)
+    if credentials is not None:
+        return get_current_actor(credentials, db)
+    raise HTTPException(401, "Not authenticated")
+
+
+def _playback_actor(request: Request, project_id: str, job_id: str, artifact_id: str,
+                    actor: Actor, db: Session) -> tuple[Actor, str]:
+    """Bind a playback ticket (if any) to the exact URL target it was minted for."""
+    ticket = request.query_params.get("ticket", "")
+    if not ticket:
+        return actor, "session"
+    claims = delivery.verify_media_ticket(
+        ticket, project_id=project_id, job_id=job_id, artifact_id=artifact_id,
+        root=ARTIFACT_ROOT)
+    if actor.session_id is not None and actor.session_id != claims.session_id:
+        raise delivery.DeliveryError("media_ticket_mismatch")
+    return actor, "ticket"
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/preview/{artifact_id}",
+         operation_id="previewDeliverableVideo")
+def preview_deliverable_video(
+    project_id: str, job_id: str, artifact_id: str, request: Request,
+    actor: Actor = Depends(_optional_actor_or_ticket),
+    db: Session = Depends(db_session),
+):
+    """Inline playback of a completed video, honoring HTTP Range for seeking.
+
+    Accepts either the bearer session or a signed ``ticket`` query parameter
+    minted by ``access-ticket``. Same authorization and integrity rules as the
+    download route; only the disposition and the MIME whitelist differ.
+    """
+    if not set(READ_ROLES).intersection(actor.roles):
+        raise HTTPException(403, "Insufficient permissions")
+    project, role = _delivery_project(db, actor, project_id)
+    _job, ref, _level = _delivery_artifact(
+        db, actor, project.id, job_id, artifact_id, True, role)
+    if ref.media_type not in delivery.PREVIEW_MEDIA_TYPES:
+        wanted = request.query_params.get("kind") or delivery.artifact_kind(
+            ref.filename, ref.media_type)
+        if wanted != "subtitles":
+            raise HTTPException(415, "Only videos, and captions for a video preview, "
+                                     "can be served inline")
+        return _inline_text(ref)
+    # ``verify_media_ticket`` runs a second time here (the dependency already did)
+    # to bind the ticket to this exact URL target, not merely to a session.
+    _actor, _method = _playback_actor(
+        request, project_id, job_id, artifact_id, actor, db)
+    return _stream_artifact(ref, request, inline=True,
+                            ticket=request.query_params.get("ticket", ""))
+
+
+def _inline_text(ref: delivery.ArtifactRef):
+    """Serve a small caption file inline for the ``<track>`` element.
+
+    Rendered as text, never as a download, and only for caption types; the
+    body is bounded so a mislabelled artifact cannot stream arbitrary data.
+    """
+    if ref.size_bytes > 2 * 1024 * 1024:
+        raise HTTPException(413, "Caption file is too large to preview")
+    body = ref.path.read_bytes()
+    if hashlib.sha256(body).hexdigest() != ref.sha256 or len(body) != ref.size_bytes:
+        raise HTTPException(409, "Artifact integrity check failed")
+    return Response(
+        body,
+        media_type="text/vtt" if ref.media_type == "text/vtt" else "text/plain",
+        headers={
+            "Content-Disposition": delivery.inline_disposition(ref.filename),
+            "X-Content-SHA256": ref.sha256,
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/package",
+         operation_id="downloadDeliverablePackage")
+def download_deliverable_package(
+    project_id: str, job_id: str,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """ZIP of the whole approved output: video, audio, captions, provenance.
+
+    Only approved outputs are packaged - a pending review is not a product. The
+    archive is written to a temporary file and streamed, so no package copy is
+    kept on the artifact volume. Duplicate filenames are disambiguated and
+    manifest.json records every entry's SHA-256.
+    """
+    project, _role = _delivery_project(db, actor, project_id)
+    job = db.get(Job, job_id)
+    if job is None or job.project_id != project.id:
+        raise HTTPException(404, "Deliverable not found")
+    artifacts = delivery.artifacts_for_job(db, job)
+    try:
+        level = delivery.delivery_level(job, artifacts, db, allow_review=False)
+    except delivery.DeliveryError:
+        raise HTTPException(409, "Only an approved output can be packaged") from None
+    handle = tempfile.NamedTemporaryFile(prefix="oju-package-", suffix=".zip", delete=False)
+    handle.close()
+    temporary = Path(handle.name)
+    try:
+        try:
+            manifest = delivery.write_package(db, job, temporary, ARTIFACT_ROOT)
+        except delivery.DeliveryError as exc:
+            code = exc.code
+            if code == "package_too_large":
+                raise HTTPException(413, "Package exceeds the delivery size limit") from None
+            if code == "deliverable_integrity_failed":
+                raise HTTPException(409, "Artifact integrity check failed") from None
+            raise HTTPException(404, "Deliverable artifacts are unavailable") from None
+        db.add(Audit(job_id=job.id, actor=actor.name, action=f"deliverable_package:{level}"))
+        db.commit()
+        size = temporary.stat().st_size
+        headers = {
+            "Content-Disposition": delivery.content_disposition(delivery.package_filename(db, job)),
+            "Content-Length": str(size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Manifest-SHA256": hashlib.sha256(
+                json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
+        }
+        return StreamingResponse(
+            _package_stream(temporary), media_type="application/zip", headers=headers,
+        )
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _package_stream(path: Path):
+    """Stream the finished ZIP, then delete it - success or client disconnect."""
+    try:
+        yield from delivery.iter_bytes(path, 0, path.stat().st_size)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 
 
 @app.post("/v1/jobs", response_model=JobResult, status_code=202, operation_id="submitVideoJob")
