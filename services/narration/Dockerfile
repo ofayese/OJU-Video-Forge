@@ -1,14 +1,14 @@
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /opt/forge
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    ffmpeg=7:5.1.9-0+deb12u1 \
-    espeak-ng=1.51+dfsg-10+deb12u2 \
-    libgomp1=12.2.0-14+deb12u1 \
-    fonts-dejavu-core=2.37-6 \
-    zlib1g=1:1.2.13.dfsg-1 \
+    ffmpeg=7:7.1.5-0+deb13u1 \
+    espeak-ng=1.52.0+dfsg-5 \
+    libgomp1=14.2.0-19 \
+    fonts-dejavu-core=2.37-8 \
+    zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 forge && useradd --uid 10001 --gid 10001 --create-home forge \
  && mkdir -p /artifacts/projects /models/asr /usr/share/fonts/dejavu \
