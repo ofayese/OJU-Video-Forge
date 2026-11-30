@@ -1,0 +1,207 @@
+{
+  "checks": {
+    "login_status": 200,
+    "login_user": {
+      "id": "058b54b5-8716-435c-b3f4-752f4ad7f2f4",
+      "username": "ojutest"
+    },
+    "login_token_len_ok": true,
+    "identity_status": 200,
+    "authenticated_user": {
+      "id": "058b54b5-8716-435c-b3f4-752f4ad7f2f4",
+      "username": "ojutest"
+    },
+    "projects_status": 200,
+    "accessible_projects": [
+      {
+        "id": "028afed6-2fbf-450d-a85d-8efb2f0d710c",
+        "name": "counsel-desk",
+        "role": "owner"
+      },
+      {
+        "id": "2f7db182-5237-40d9-b001-4009e97263e6",
+        "name": "testproject-1",
+        "role": "owner"
+      }
+    ],
+    "accessible_project_count": 2,
+    "project_access": "granted",
+    "resolved_project": {
+      "id": "2f7db182-5237-40d9-b001-4009e97263e6",
+      "name": "testproject-1",
+      "role": "owner"
+    },
+    "listing_status": 200,
+    "role": "owner",
+    "total": 6,
+    "contaminated_narration_absent": true,
+    "contaminated_job_absent": true,
+    "approved_count": 1,
+    "all_states": {
+      "0e82e1d8-962f-4f6f-a32c-3790eecce009": "failed",
+      "59f676f8-5dc4-44d6-bef3-7add7b922211": "failed",
+      "4ecd7bc6-976d-458b-ba55-3a1ec6351913": "failed",
+      "6f03eca0-2f59-4704-9532-445cf0d3854f": "failed",
+      "0a23e9e8-7b51-4099-85a6-cf374d2f478c": "approved",
+      "86c65735-8b37-403f-bac2-cde18dfb64d4": "awaiting_review"
+    },
+    "approved_products": {
+      "0a23e9e8-7b51-4099-85a6-cf374d2f478c": "render_timeline_v1 output"
+    },
+    "selection_mode": "target-b-discovered",
+    "target_selected_by": "first approved deliverable with a video artifact",
+    "expected_sha256": null,
+    "target_job": "0a23e9e8-7b51-4099-85a6-cf374d2f478c",
+    "target_title": "render_timeline_v1 output",
+    "artifact_names": [
+      "video.mp4"
+    ],
+    "ticket_status": 200,
+    "ticket_keys": [
+      "access",
+      "artifact_id",
+      "expires_at",
+      "expires_in",
+      "media_type",
+      "sha256",
+      "ticket",
+      "url"
+    ],
+    "ticket_ttl_seconds": 600,
+    "ticket_expires_at": "2026-11-29T22:12:09+00:00",
+    "preview_route": "/v1/projects/2f7db182-5237-40d9-b001-4009e97263e6/deliverables/0a23e9e8-7b51-4099-85a6-cf374d2f478c/preview/90ca7a3d-6eaa-41f8-a5ab-34d7b80d4d1f",
+    "play_status": 200,
+    "play_bytes": 112948,
+    "play_content_type": "video/mp4",
+    "seek_results": [
+      {
+        "start": 0,
+        "status": 206,
+        "bytes": 65536,
+        "content_range": null
+      },
+      {
+        "start": 500000,
+        "status": 416,
+        "bytes": 44,
+        "content_range": null
+      },
+      {
+        "start": 1500000,
+        "status": 416,
+        "bytes": 44,
+        "content_range": null
+      }
+    ],
+    "tampered_ticket_status": 403,
+    "tampered_ticket_rejected": true,
+    "no_ticket_status": 401,
+    "no_ticket_rejected": true,
+    "mp4_status": 200,
+    "mp4_bytes": 112948,
+    "mp4_sha256": "870cfcb4908aba91ee9cc3aec9066d1c0674eafa00fd076919dbeffe1f465a1c",
+    "mp4_expected_sha256": null,
+    "mp4_content_type": "video/mp4",
+    "mp4_disposition": null,
+    "mp4_matches_listing": true,
+    "mp4_matches_registered": null,
+    "mp4_matches_registered_applicable": false,
+    "audio_status": "no audio/wav artifact",
+    "subtitles": {},
+    "package_status": 200,
+    "package_bytes": 113731,
+    "package_content_type": "application/zip",
+    "package_disposition": null,
+    "package_entries": [
+      "manifest.json",
+      "video.mp4"
+    ],
+    "path_traversal_entries": [],
+    "all_entries_nested_under_one_root": false,
+    "manifest_keys": [
+      "artifacts",
+      "created_at",
+      "generation",
+      "job_id",
+      "narration_id",
+      "operation",
+      "package",
+      "project_id",
+      "review",
+      "review_status",
+      "review_version",
+      "schema_version",
+      "source_media",
+      "workflow_status"
+    ],
+    "manifest_schema_version": 1,
+    "manifest_operation": "render_timeline_v1",
+    "manifest_project_matches": true,
+    "manifest_job_matches": true,
+    "manifest_review_status": "approved",
+    "manifest_review": {
+      "actor": "ojutest",
+      "artifact_id": "90ca7a3d-6eaa-41f8-a5ab-34d7b80d4d1f",
+      "artifact_sha256": "870cfcb4908aba91ee9cc3aec9066d1c0674eafa00fd076919dbeffe1f465a1c",
+      "at": "2026-11-26T02:32:19.879899+00:00",
+      "decision": "approved",
+      "version": 5
+    },
+    "manifest_generation": null,
+    "manifest_listed": [
+      "video.mp4"
+    ],
+    "manifest_entries_verified": 1,
+    "manifest_mismatches": [],
+    "manifest_unlisted_files": [],
+    "manifest_foreign_artifacts": [],
+    "package_video_sha256": "870cfcb4908aba91ee9cc3aec9066d1c0674eafa00fd076919dbeffe1f465a1c",
+    "package_video_matches_registered": null,
+    "package_contaminated_narration_absent": true,
+    "package_contaminated_job_absent": true,
+    "provenance_in_listing": true,
+    "unauth_listing_status": 401,
+    "unauth_download_status": 401,
+    "cross_project_listing_status": 200,
+    "cross_project_listing_body": "{\"project_id\":\"028afed6-2fbf-450d-a85d-8efb2f0d710c\",\"role\":\"owner\",\"deliverables\":[],\"total\":0,\"limit\":100,\"offset\":0,\"excluded_count\":0}",
+    "cross_project_artifact_status": 404,
+    "static_bypass": {
+      "/artifacts/video.mp4": {
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 543,
+        "served_media": false
+      },
+      "/artifacts/projects/": {
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 543,
+        "served_media": false
+      },
+      "/static/video.mp4": {
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 543,
+        "served_media": false
+      },
+      "/deliverables/0a23e9e8-7b51-4099-85a6-cf374d2f478c/artifacts/90ca7a3d-6eaa-41f8-a5ab-34d7b80d4d1f": {
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 543,
+        "served_media": false
+      }
+    }
+  },
+  "failures": [],
+  "ui_steps": {
+    "1_open_project": true,
+    "2_view_deliverables": true,
+    "3_locate_approved_video": true,
+    "4_play_video": false,
+    "5_seek": false,
+    "6_download_mp4": true,
+    "8_download_subtitles": false,
+    "9_download_zip": true,
+    "10_history_and_provenance": true
+  }
+}

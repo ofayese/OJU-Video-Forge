@@ -407,6 +407,128 @@ def test_unsatisfiable_range_is_416_with_total_size(harness):
     assert response.headers["content-range"] == f"bytes */{len(video[2])}"
 
 
+# The post-deployment harness reads headers through ``dict(response.headers)`` and
+# then looked them up by canonical spelling (``Content-Range``). Uvicorn/Starlette
+# emit header *names* lowercase on the wire, so every such lookup returned None and
+# a correct API was reported as missing headers. These tests pin the wire contract
+# so the same misreading cannot pass silently again.
+def test_response_headers_are_lowercase_on_the_wire(harness):
+    target = approved_job(harness)
+    video = target["artifacts"]["video.mp4"][0]
+    harness["as_user"](OWNER)
+    client = harness["client"]
+    url = f"/v1/projects/project-1/deliverables/{target['job_id']}/artifacts/{artifact_id(video)}"
+
+    partial = client.get(url, headers={**harness["headers"](OWNER), "Range": "bytes=0-9"})
+    assert partial.status_code == 206
+    wire = dict(partial.headers)
+    # What the acceptance harness does today (wrong lookup).
+    assert wire.get("Content-Range") is None
+    # What a case-insensitive reader (http.client Message) sees.
+    assert partial.headers.get("Content-Range") == f"bytes 0-9/{len(video[2])}"
+    assert wire.get("content-range") == f"bytes 0-9/{len(video[2])}"
+    assert wire.get("content-disposition") == 'attachment; filename="video.mp4"'
+    assert wire.get("accept-ranges") == "bytes"
+    assert wire.get("content-length") == "10"
+
+    refused = client.get(url, headers={**harness["headers"](OWNER),
+                                       "Range": f"bytes={len(video[2])}-"})
+    assert refused.status_code == 416
+    assert dict(refused.headers).get("Content-Range") is None
+    assert refused.headers.get("Content-Range") == f"bytes */{len(video[2])}"
+
+    package = client.get(f"/v1/projects/project-1/deliverables/{target['job_id']}/package",
+                         headers=harness["headers"](OWNER))
+    assert package.status_code == 200
+    assert dict(package.headers).get("Content-Disposition") is None
+    assert package.headers.get("Content-Disposition", "").startswith('attachment; filename="oju-deliverable-')
+
+
+def test_range_windows_are_size_derived_and_byte_exact(harness):
+    """Every window an acceptance run uses must be derived from the real size.
+
+    The delivered timeline MP4 is ~110 KB. Fixed offsets of 500_000/1_500_000 are
+    past EOF and *correctly* answer 416; treating that as a seeking failure was an
+    acceptance-harness defect, not a streaming defect. This pins the windows the
+    corrected harness derives: whole file, beginning, middle, near the end, suffix,
+    open-ended, unsatisfiable and syntactically invalid.
+    """
+    target = approved_job(harness)
+    video = target["artifacts"]["video.mp4"][0]
+    data = video[2]
+    size = len(data)
+    assert size > 2
+    harness["as_user"](OWNER)
+    client = harness["client"]
+    headers = harness["headers"](OWNER)
+    url = f"/v1/projects/project-1/deliverables/{target['job_id']}/artifacts/{artifact_id(video)}"
+
+    whole = client.get(url, headers=headers)
+    assert whole.status_code == 200
+    assert whole.headers.get("content-length") == str(size)
+    assert whole.content == data
+
+    span = max(1, size // 4)
+    windows = {
+        "beginning": (0, min(span - 1, size - 1), data[0:span]),
+        "middle": (size // 2, min(size // 2 + span - 1, size - 1),
+                   data[size // 2:size // 2 + span]),
+        "near_end": (max(0, size - span), size - 1, data[max(0, size - span):]),
+    }
+    for name, (start, end, expected) in windows.items():
+        response = client.get(url, headers={**headers, "Range": f"bytes={start}-{end}"})
+        assert response.status_code == 206, name
+        assert response.content == expected, name
+        assert response.headers.get("content-range") == f"bytes {start}-{end}/{size}", name
+        assert response.headers.get("content-length") == str(len(expected)), name
+        assert response.headers.get("accept-ranges") == "bytes", name
+
+    suffix = client.get(url, headers={**headers, "Range": f"bytes=-{span}"})
+    assert suffix.status_code == 206
+    assert suffix.content == data[-span:]
+    assert suffix.headers.get("content-range") == f"bytes {size - span}-{size - 1}/{size}"
+
+    open_ended = client.get(url, headers={**headers, "Range": f"bytes={size // 2}-"})
+    assert open_ended.status_code == 206
+    assert open_ended.content == data[size // 2:]
+
+    # An out-of-range request is a valid 416, not a failure - and it is negative.
+    for bad in (f"bytes={size}-", f"bytes={size + 10}-", "bytes=-0"):
+        refused = client.get(url, headers={**headers, "Range": bad})
+        assert refused.status_code == 416, bad
+        assert refused.headers.get("content-range") == f"bytes */{size}", bad
+
+    # A malformed range header is ignored (full body), never a 5xx.
+    ignored = client.get(url, headers={**headers, "Range": "items=0-9"})
+    assert ignored.status_code == 200 and ignored.content == data
+
+
+def test_preview_inline_headers_survive_the_wire_casing(harness):
+    """Inline preview: browser-readable disposition + MIME, via ticket only."""
+    files = [("video.mp4", "video/mp4")]
+    target = approved_job(harness, files=files)
+    harness["as_user"](OWNER)
+    client = harness["client"]
+    issued = client.post(
+        f"/v1/projects/project-1/deliverables/{target['job_id']}/access-ticket/"
+        f"{artifact_id(target['artifacts']['video.mp4'][0])}",
+        headers=harness["headers"](OWNER))
+    assert issued.status_code == 200, issued.text
+    ticket = issued.json()["ticket"]
+    harness["as_anonymous"]()  # exactly what a native <video> element sends
+    response = client.get(f"/v1/projects/project-1/deliverables/{target['job_id']}"
+                          f"/preview/{artifact_id(target['artifacts']['video.mp4'][0])}"
+                          f"?ticket={ticket}")
+    assert response.status_code == 200
+    wire = dict(response.headers)
+    assert wire.get("content-disposition") == 'inline; filename="video.mp4"'
+    # A media element cross-checks that the served MIME matches what the element
+    # believes served it; a bare ``video/mp4`` (no charset) is what Chrome wants.
+    assert wire.get("content-type") == "video/mp4"
+    assert wire.get("accept-ranges") == "bytes"
+    assert "charset" not in wire.get("content-type", "")
+
+
 def test_preview_streams_video_inline_and_refuses_other_types(harness):
     target = approved_job(harness)
     harness["as_user"](OWNER)

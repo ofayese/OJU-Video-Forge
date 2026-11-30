@@ -44,10 +44,21 @@ VIDEO_BYTES = b"x" * 100
 VIDEO_SHA = hashlib.sha256(VIDEO_BYTES).hexdigest()
 
 
+class CaseInsensitive(dict):
+    """Minimal stand-in for ``email.message.Message`` header lookup."""
+
+    def get(self, name, default=None):
+        for key, value in self.items():
+            if str(key).lower() == str(name).lower():
+                return value
+        return default
+
+
 class FakeResp:
     def __init__(self, status, headers, body):
         self.status = status
-        self.headers = headers
+        # http.client returns email.message.Message: lookups are case-insensitive.
+        self.headers = CaseInsensitive(headers)
         self._body = body if isinstance(body, (bytes, bytearray)) else body.encode()
 
     def read(self):
@@ -107,6 +118,52 @@ def ticket_response(req, expected="t1"):
     return (401, {}, b"unauthorized")
 
 
+def media_response(req, *, body=VIDEO_BYTES, media_type="video/mp4",
+                   disposition="inline; filename=\"video.mp4\"", omit_range=False):
+    """A correct range-capable media response, mirroring app/api.py.
+
+    Uses the real ``parse_range`` so the fixture cannot drift from the product's
+    range contract. Header names are **lowercase**, exactly as uvicorn/Starlette
+    send them, so a canonical-case lookup in the harness fails here too.
+    ``omit_range`` simulates a genuinely broken server so a test can prove the
+    harness reports it.
+    """
+    from app import deliverables
+
+    header = req.headers.get("Range") if hasattr(req, "headers") else None
+    try:
+        window = deliverables.parse_range(header, len(body))
+    except deliverables.DeliveryError:
+        return (416, {"content-range": f"bytes */{len(body)}"}, b"range not satisfiable")
+    headers = {"content-type": media_type, "content-disposition": disposition,
+               "accept-ranges": "bytes"}
+    if window is None:
+        headers["content-length"] = str(len(body))
+        return (200, headers, body)
+    start, end = window
+    headers["content-length"] = str(end - start + 1)
+    if not omit_range:
+        headers["content-range"] = f"bytes {start}-{end}/{len(body)}"
+    return (206, headers, body[start:end + 1])
+
+
+def media_gate(on_media, expected_ticket="t1"):
+    """Authorize a media request by bearer *or* by the ticket query parameter.
+
+    A ``<video>`` element sends no Authorization header, so the ticket path must
+    be exercised; the earlier fixture only checked the bearer and therefore
+    silently answered 401 to every preview request.
+    """
+    def gate(req):
+        qs = parse_qs(urlparse(req.full_url).query)
+        if req.headers.get("Authorization"):
+            return on_media(req)
+        if qs.get("ticket", [""])[0] == expected_ticket:
+            return on_media(req)
+        return (401, {}, b"unauthorized")
+    return gate
+
+
 def deliverables_rows(project_id, rows):
     return {"project_id": project_id, "role": "owner",
             "deliverables": rows, "total": len(rows)}
@@ -134,22 +191,31 @@ def make_zip(entries):
     return buf.getvalue()
 
 
-def happy_routes(project_id, job_id, vid, expect_sha, token):
-    """Routes for a fully approvable Target A run."""
-    body_zip = make_zip({
-        "manifest.json": json.dumps({
-            "schema_version": 1,
-            "operation": "delivery_package",
-            "project_id": project_id,
-            "job_id": job_id,
-            "review_status": "approved",
-            "review": "human-approved",
-            "generation": 1,
-            "artifacts": [
-                {"name": "video.mp4", "sha256": expect_sha,
-                 "artifact_id": vid},
-            ],
-        }).encode(),
+def happy_routes(project_id, job_id, vid, expect_sha, token, *, omit_range=False,
+                 package_body=None, manifest_override=None):
+    """Routes for a fully approvable Target A run.
+
+    The fake server implements the *correct* HTTP contract (inline preview,
+    Accept-Ranges, 206 + Content-Range, 416 + ``bytes */size``), so a passing run
+    proves the harness reads headers case-insensitively and derives ranges from
+    the real size. ``omit_range``/``package_body``/``manifest_override`` let a
+    test inject a genuine defect.
+    """
+    manifest = {
+        "schema_version": 1,
+        "operation": "delivery_package",
+        "project_id": project_id,
+        "job_id": job_id,
+        "review_status": "approved",
+        "review": "human-approved",
+        "generation": 1,
+        "artifacts": [
+            {"name": "video.mp4", "sha256": expect_sha, "artifact_id": vid},
+        ],
+    }
+    manifest.update(manifest_override or {})
+    body_zip = package_body if package_body is not None else make_zip({
+        "manifest.json": json.dumps(manifest).encode(),
         "video.mp4": VIDEO_BYTES,
     })
     return {
@@ -177,16 +243,18 @@ def happy_routes(project_id, job_id, vid, expect_sha, token):
                                     json.dumps({"ticket": f"ticket-{vid}",
                                                 "expires_in": 600, "expires_at": "later"}).encode())),
         ("GET", f"/v1/projects/{project_id}/deliverables/{job_id}/preview/{vid}"):
-            auth_gated(lambda req: ticket_response(req, expected=f"ticket-{vid}")),
+            media_gate(lambda req: media_response(req, omit_range=omit_range),
+                       expected_ticket=f"ticket-{vid}"),
         ("GET", f"/v1/projects/{project_id}/deliverables/{job_id}/artifacts/{vid}"):
-            auth_gated(lambda req: (200, {"Content-Type": "video/mp4"}, VIDEO_BYTES), on_anon=401),
+            auth_gated(lambda req: media_response(
+                req, disposition='attachment; filename="video.mp4"'), on_anon=401),
         ("GET", f"/v1/projects/{project_id}/deliverables/{job_id}/package"):
-            auth_gated(lambda req: (200, {"Content-Type": "application/zip"}, body_zip)),
-        ("GET", f"/v1/projects/{project_id}/deliverables/{job_id}"):
-            auth_gated(lambda req: (200, {}, b"{}")),
-        ("GET", f"/v1/projects/{project_id}/jobs?limit=20"):
-            auth_gated(lambda req: (200, {}, b"[]")),
-        ("GET", "/v1/projects/deliverables"): auth_gated(lambda req: (401, {}, b"")),
+            auth_gated(lambda req: (200, {
+                "content-type": "application/zip",
+                "content-disposition": 'attachment; filename="oju-deliverable-x.zip"',
+            }, body_zip)),
+        ("GET", f"/v1/jobs/{job_id}"): auth_gated(lambda req: (200, {}, b"{}")),
+        ("GET", f"/v1/jobs/{job_id}/reviews"): auth_gated(lambda req: (200, {}, b"[]")),
         ("GET", f"/v1/projects/{OTHER}/deliverables"): auth_gated(
             lambda req: (404, {}, b"{}")),
     }
@@ -331,3 +399,105 @@ def test_secure_password_not_reported(monkeypatch, capsys):
     login_body = json.loads([c[2] for c in accept.urllib.request.urlopen.calls
                              if c[0] == "POST" and c[1].endswith("/v1/auth/session")][0])
     assert login_body["password"] == "pw-secret-12345"
+
+
+# ---------------------------------------------------------------------------
+# Corrected acceptance behaviour: header casing, size-derived ranges, and the
+# false failures the 2026-11-29 run reported for a correct API.
+# ---------------------------------------------------------------------------
+
+
+def test_headers_are_read_case_insensitively(monkeypatch, capsys):
+    """A correct 206 must be reported with its Content-Range, not `null`.
+
+    The deployed API sends lowercase header names; ``dict(headers).get(
+    "Content-Range")`` is None for a header that is present. The harness must not
+    repeat that mistake.
+    """
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 0, out["failures"]
+    checks = out["checks"]
+    assert checks["mp4_disposition"] == 'attachment; filename="video.mp4"'
+    assert checks["package_disposition"].startswith('attachment; filename="oju-deliverable-')
+    assert checks["play_disposition"].startswith("inline;")
+    assert checks["seek_all_valid"] is True
+
+
+def test_range_windows_are_derived_from_artifact_size(monkeypatch, capsys):
+    """No fixed offset may exceed the sample: 416 is only for a *negative* test."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 0, out["failures"]
+    results = {entry["case"]: entry for entry in out["checks"]["seek_results"]}
+    positives = [name for name in results if not name.startswith(("unsatisfiable", "suffix_zero"))
+                 and name != "malformed_header"]
+    for name in positives:
+        assert results[name]["status"] in (200, 206), (name, results[name])
+        assert results[name]["bytes_match"] is True, name
+    for name in ("unsatisfiable_start", "unsatisfiable_open", "suffix_zero"):
+        assert results[name]["status"] == 416, (name, results[name])
+        assert results[name]["content_range"] == f"bytes */{len(VIDEO_BYTES)}"
+    assert results["malformed_header"]["status"] == 200
+
+
+def test_small_artifact_does_not_fail_playback(monkeypatch, capsys):
+    """A ~100-byte sample is playable; the old >1 MiB threshold was wrong."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 0, out["failures"]
+    assert out["ui_steps"]["4_play_video"] is True
+    assert out["checks"]["play_sha256"] == VIDEO_SHA
+
+
+def test_absent_audio_and_captions_are_not_failures(monkeypatch, capsys):
+    """A timeline render has no narration WAV/SRT; that is expected, not a defect."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    listing_row = approved_video_row("job-tp1", VIDEO_SHA)
+    listing_row["artifacts"] = [a for a in listing_row["artifacts"]
+                                if a["media_type"] == "video/mp4"]
+    routes[("GET", f"/v1/projects/{PROJ_TP1}/deliverables")] = auth_gated(
+        lambda req: (200, {}, json.dumps(deliverables_rows(PROJ_TP1, [listing_row])).encode()))
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 0, out["failures"]
+    assert out["ui_steps"]["7_download_audio"] == "not_applicable"
+    assert out["ui_steps"]["8_download_subtitles"] == "not_applicable"
+    assert out["ui_steps"]["11_overall_api_workflow"] is True
+
+
+def test_flat_package_is_not_flagged_as_not_nested(monkeypatch, capsys):
+    """The package is flat by design; the old 'single root folder' check inverted."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 0, out["failures"]
+    assert out["checks"]["package_is_flat"] is True
+    assert out["checks"]["package_entries"] == ["manifest.json", "video.mp4"]
+
+
+def test_missing_content_range_is_reported_as_a_failure(monkeypatch, capsys):
+    """The harness must still fail a server that genuinely omits Content-Range."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok",
+                          omit_range=True)
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 2
+    assert any(f["area"] == "seek" for f in out["failures"])
+    assert out["checks"]["seek_all_valid"] is False
+
+
+def test_tampered_package_is_reported(monkeypatch, capsys):
+    """A manifest that does not match the archived bytes must fail the run."""
+    routes = happy_routes(PROJ_TP1, "job-tp1", "art-job-tp1", VIDEO_SHA, "tok")
+    bad_zip = make_zip({
+        "manifest.json": json.dumps({
+            "schema_version": 1, "project_id": PROJ_TP1, "job_id": "job-tp1",
+            "artifacts": [{"name": "video.mp4", "sha256": "0" * 64,
+                           "artifact_id": "art-job-tp1"}],
+        }).encode(),
+        "video.mp4": b"different bytes",
+    })
+    routes[("GET", f"/v1/projects/{PROJ_TP1}/deliverables/job-tp1/package")] = auth_gated(
+        lambda req: (200, {"Content-Type": "application/zip"}, bad_zip))
+    code, out = run(monkeypatch, capsys, ["--project", PROJ_TP1], routes=routes)
+    assert code == 2
+    assert out["checks"]["manifest_mismatches"]
+    assert any(f["area"] == "package" for f in out["failures"])

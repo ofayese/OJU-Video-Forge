@@ -31,6 +31,23 @@ CONTAMINATED_NARRATION = "c597c93a-6e01-46b3-b30f-15351b482bd5"
 CONTAMINATED_JOB = "3c6cbe2a-7a8e-466f-aec4-5c44b10d101f"
 
 
+def header(headers, name):
+    """Case-insensitive header read.
+
+    HTTP header names are case-insensitive, but ``dict(response.headers)`` keeps
+    whatever case arrived. Uvicorn/Starlette emit lowercase names, so looking up
+    "Content-Disposition" in a dict copy returns None for a header that is
+    present. This helper is the only supported way to read a response header.
+    """
+    if headers is None:
+        return None
+    lowered = name.lower()
+    for key, value in dict(headers).items():
+        if str(key).lower() == lowered:
+            return value
+    return None
+
+
 def call(method, path, *, base_url=DEFAULT_BASE_URL, token=None,
          range_header=None, data=None, timeout=60):
     req = urllib.request.Request(base_url + path, method=method)
@@ -43,9 +60,9 @@ def call(method, path, *, base_url=DEFAULT_BASE_URL, token=None,
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             body = resp.read()
-            return resp.status, dict(resp.headers), body
+            return resp.status, resp.headers, body
     except urllib.error.HTTPError as exc:
-        return exc.code, dict(exc.headers or {}), exc.read()
+        return exc.code, exc.headers, exc.read()
 
 
 def resolve_project(projects, project_arg):
@@ -138,7 +155,7 @@ def main() -> int:
     c["contaminated_job_absent"] = CONTAMINATED_JOB not in blob
 
     target = next((r for r in rows
-                   if r.get("delivery_state") == "approved_delivery"), None)
+                   if r.get("delivery_state") == "approved" or r.get("delivery_ready")), None)
     if target is None:
         results["error"] = "no approved deliverable in listing"
         print(json.dumps(results, indent=2))
@@ -172,19 +189,29 @@ def main() -> int:
     c["mp4_matches_registered"] = (
         c["mp4_sha256"] == args.expected_sha256) if args.expected_sha256 else None
     c["mp4_matches_listing"] = c["mp4_sha256"] == video.get("sha256")
-    c["mp4_content_type"] = hdrs.get("Content-Type")
-    c["mp4_disposition"] = hdrs.get("Content-Disposition")
+    c["mp4_content_type"] = header(hdrs, "Content-Type")
+    c["mp4_disposition"] = header(hdrs, "Content-Disposition")
+    c["mp4_accept_ranges"] = header(hdrs, "Accept-Ranges")
     with open(f"{args.out_dir}/delivered-video.mp4", "wb") as fh:
         fh.write(data)
 
-    # ---- 4. range request ----
-    status, hdrs, data = call("GET",
+    # ---- 4. range requests, derived from the real size ----
+    # Content-Range/Content-Length are read case-insensitively (see header()).
+    span = max(1, min(65536, len(data) // 4))
+    status, hdrs, chunk = call("GET",
         f"/v1/projects/{project_id}/deliverables/{job}/artifacts/{vid}", token,
-        base_url=base_url, range_header="bytes=0-1023")
+        base_url=base_url, range_header=f"bytes=0-{span - 1}")
     c["range_status"] = status
-    c["range_bytes"] = len(data)
-    c["range_content_range"] = hdrs.get("Content-Range")
-    c["range_is_partial"] = status in (206, 200)
+    c["range_bytes"] = len(chunk)
+    c["range_content_range"] = header(hdrs, "Content-Range")
+    c["range_content_length"] = header(hdrs, "Content-Length")
+    c["range_is_partial"] = status == 206
+    c["range_bytes_match"] = chunk == data[:span]
+    past_end_status, past_end_hdrs, _b = call("GET",
+        f"/v1/projects/{project_id}/deliverables/{job}/artifacts/{vid}", token,
+        base_url=base_url, range_header=f"bytes={len(data)}-")
+    c["unsatisfiable_status"] = past_end_status
+    c["unsatisfiable_content_range"] = header(past_end_hdrs, "Content-Range")
 
     # ---- 5. ticket then preview using the ticket (the browser playback path) ----
     status, _h, body = call("POST",
@@ -239,8 +266,8 @@ def main() -> int:
         base_url=base_url, timeout=180)
     c["package_status"] = status
     c["package_bytes"] = len(data)
-    c["package_content_type"] = hdrs.get("Content-Type")
-    c["package_disposition"] = hdrs.get("Content-Disposition")
+    c["package_content_type"] = header(hdrs, "Content-Type")
+    c["package_disposition"] = header(hdrs, "Content-Disposition")
     if status == 200:
         with open(f"{args.out_dir}/delivered-package.zip", "wb") as fh:
             fh.write(data)
