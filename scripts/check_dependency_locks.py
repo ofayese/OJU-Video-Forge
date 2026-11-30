@@ -24,6 +24,11 @@ COMPARISON_EXCLUSIONS = {
     # Windows host the checker would otherwise report colourama/win32-setctime as
     # missing from a lock that is never installed on Windows.
     "requirements-narration-tts.lock.txt": ("colorama", "win32-setctime"),
+    # requirements-narration.lock.txt targets the Linux narration container but was
+    # generated on a Windows host, so it carries a `colorama ; sys_platform ==
+    # "win32"` marker that Linux pip-compile never emits. Ignore it in the
+    # comparison (pip skips the marker when installing on Linux).
+    "requirements-narration.lock.txt": ("colorama",),
 }
 # Locks whose generator must pass --allow-unsafe. The neural TTS lock needs it:
 # spacy/thinc require setuptools at runtime, and a --require-hashes install
@@ -60,6 +65,11 @@ def _lock_content(path: Path) -> list[str]:
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ovf-lock-check-") as temp_dir:
         for source, committed in LOCKS:
+            # A lock pair whose source manifest is absent from this branch (e.g.
+            # the neural-TTS manifest, which is not yet on main) is not checked;
+            # it is picked up automatically once the manifest lands.
+            if not source.is_file():
+                continue
             generated = Path(temp_dir) / committed.name
             command = [
                 sys.executable,

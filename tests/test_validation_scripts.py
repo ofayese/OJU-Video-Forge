@@ -19,13 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.mark.parametrize(("environment", "narration", "expected"), [
     ("application", False, 0),
     ("application", True, 0),
-    ("acceptance", True, 1),
+    ("acceptance", True, 0),
+    ("integration", True, 1),
 ])
 def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, expected):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(ROOT / "scripts" / "forge.sh", scripts / "forge.sh")
     (tmp_path / ".env").write_text(f"DB_PASSWORD={'x' * 40}\n", encoding="utf-8")
+    (tmp_path / ".env.acceptance.local").write_text(f"DB_PASSWORD={'y' * 40}\n", encoding="utf-8")
+    (tmp_path / ".env.integration.local").write_text(f"DB_PASSWORD={'z' * 40}\n", encoding="utf-8")
     docker = tmp_path / "docker"
     docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
     docker.chmod(0o755)
@@ -41,9 +44,10 @@ def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, 
     assert result.returncode == expected
     if expected == 0:
         assert ("compose.narration.yaml" in result.stdout) is narration
-        assert result.stdout.splitlines()[1:3] == ["--project-name", "oju-video-forge"]
+        project = "oju-video-forge" if environment == "application" else f"oju-video-forge-{environment}"
+        assert result.stdout.splitlines()[1:3] == ["--project-name", project]
     else:
-        assert "only for the application environment" in result.stderr
+        assert "The narration overlay is supported only for application and acceptance." in result.stderr
 
 
 def test_customization_validation_rejects_list_apply_to(tmp_path, monkeypatch):
