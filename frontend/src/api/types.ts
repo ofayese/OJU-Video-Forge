@@ -308,6 +308,32 @@ export interface NarrationResult {
   };
   artifacts: { id: string; job_id: string; filename: string; media_type: string;
     sha256: string; size_bytes: number; script_revision: number }[];
+  /** Predicted vs measured narration duration; a mismatch must be reconciled. */
+  timing?: NarrationTiming | null;
+}
+
+export interface NarrationTiming {
+  predicted_seconds: number;
+  timeline_seconds: number | null;
+  measured: {
+    provider: string | null;
+    voice: string | null;
+    audio_duration_seconds: number | null;
+    timeline_seconds: number | null;
+    coverage: NarrationCoverage | null;
+  } | null;
+}
+
+/** Verdict of the measured timing contract (app/narration.py narration_coverage). */
+export interface NarrationCoverage {
+  status: "complete" | "timing_revision_required" | "needs_script_revision";
+  reason: string;
+  spoken_seconds: number;
+  silent_seconds: number;
+  timeline_seconds: number;
+  overall_coverage: number;
+  intentional_silence: boolean;
+  findings: { segment_id?: string; reason: string }[];
 }
 
 // ---------------------------------------------------------------------------

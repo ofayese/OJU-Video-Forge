@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApiClient } from "../api/client";
 import type { NarrationResult } from "../api/types";
-import { NarrationWorkspace, narrationVideo, safeHref } from "./NarrationWorkspace";
+import { NarrationTimingPanel, NarrationWorkspace, narrationVideo, safeHref } from "./NarrationWorkspace";
 
 function result(stage = "awaiting_review"): NarrationResult {
   return {
@@ -87,5 +87,55 @@ describe("source narration", () => {
     expect(html).toContain("Selected workflow:");
     expect(html).toContain("analysis mode:");
     expect(html).toContain("Silent recording to training module");
+  });
+});
+
+describe("narration timing panel", () => {
+  it("warns when measured speech leaves undeclared silence", () => {
+    const html = renderToStaticMarkup(<NarrationTimingPanel timing={{
+      predicted_seconds: 28.125,
+      timeline_seconds: 90.124,
+      measured: {
+        provider: "espeak_ng", voice: "en-us",
+        audio_duration_seconds: 90.124, timeline_seconds: 90.124,
+        coverage: {
+          status: "timing_revision_required", reason: "unintended_silence",
+          spoken_seconds: 35.31, silent_seconds: 54.814, timeline_seconds: 90.124,
+          overall_coverage: 0.392, intentional_silence: false, findings: [],
+        },
+      },
+    }} />);
+    expect(html).toContain("28.1s");      // script estimate
+    expect(html).toContain("1m 30.1s");   // video length
+    expect(html).toContain("39% spoken");
+    expect(html).toContain("54.8s of undeclared silence");
+  });
+
+  it("does not warn for a complete, fully spoken narration", () => {
+    const html = renderToStaticMarkup(<NarrationTimingPanel timing={{
+      predicted_seconds: 84, timeline_seconds: 90.124,
+      measured: {
+        provider: "kokoro", voice: "af_heart",
+        audio_duration_seconds: 88.0, timeline_seconds: 90.124,
+        coverage: {
+          status: "complete", reason: "", spoken_seconds: 88, silent_seconds: 2.1,
+          timeline_seconds: 90.124, overall_coverage: 0.977, intentional_silence: false,
+          findings: [],
+        },
+      },
+    }} />);
+    expect(html).toContain("98% spoken");
+    expect(html).not.toContain("undeclared silence");
+  });
+
+  it("says nothing when no render has been measured yet", () => {
+    const html = renderToStaticMarkup(<NarrationTimingPanel timing={{
+      predicted_seconds: 28.125, timeline_seconds: 90.124, measured: null,
+    }} />);
+    expect(html).toContain("not rendered yet");
+  });
+
+  it("renders nothing without timing data", () => {
+    expect(renderToStaticMarkup(<NarrationTimingPanel timing={null} />)).toBe("");
   });
 });

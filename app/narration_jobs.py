@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import tempfile
 import uuid
 from contextlib import nullcontext
@@ -14,6 +13,7 @@ import httpx
 from sqlalchemy import select, update
 
 from . import narration as media
+from . import speech_providers
 from .adapters import get_training_text_adapter, training_text_status
 from .agents import AgentUnavailableError
 from .core import (
@@ -107,7 +107,7 @@ HEAVY_INFERENCE_PHASES = frozenset({"training_draft", "voice_preview"})
 
 
 # Phases that run non-model media work (FFmpeg frame extraction, remote Docling OCR,
-# espeak-ng synthesis). Whether they need admission depends on the job's options, so
+# speech synthesis). Whether they need admission depends on the job's options, so
 # it is decided per job by `requires_heavy_inference_admission`.
 CPU_MODEL_PHASES = frozenset({"analysis", "synthesize", "render"})
 
@@ -201,10 +201,21 @@ def execute(db, job, check):
             raise media.NarrationError("source_video_required")
         if job.spec["phase"] == "voice_preview":
             stage(db, row, "synthesizing_audio", check)
-            sample = [{"id": "sample", "start_ms": 0, "end_ms": 10000,
-                       "text": "This is a local narration voice preview."}]
-            audio = media.synthesize(sample, directory, options, 10, check)
+            revision = db.scalar(select(NarrationRevision).where(
+                NarrationRevision.narration_id == row.id,
+                NarrationRevision.revision == row.revision,
+            ))
+            sample_text = _preview_text(revision.script if revision else [])
+            sample = [{"id": "sample", "start_ms": 0, "end_ms": 30000,
+                       "text": sample_text}]
+            audio = media.synthesize(sample, directory, options, 30, check,
+                                     require_coverage=False)
             register(db, row, job, "voice-preview.wav", audio.read_bytes(), "audio/wav")
+            # Preview provenance is a sidecar artifact: the approved narration's
+            # analysis and provenance.json are never touched by a preview.
+            register(db, row, job, "voice-preview.json",
+                     json.dumps(_preview_provenance(options, sample_text, audio),
+                                sort_keys=True).encode(), "application/json")
             row.stage = job.spec["return_stage"]
             db.commit()
             return None
@@ -546,11 +557,7 @@ def execute(db, job, check):
                 json.dumps(script, sort_keys=True).encode()).hexdigest(),
             "approved_by": revision.approved_by, "options": options.model_dump(),
             "transcription": row.analysis["transcript"].get("provider", "not_run"),
-            "tts": {
-                "provider": "espeak-ng" if audio else "not_run_original_audio_preserved",
-                "version": media.run(["espeak-ng", "--version"], check).decode().splitlines()[0] if audio else None,
-                "license": "GPL-3.0-or-later",
-            },
+            "tts": _narration_tts_provenance(options, audio, check),
             "ffmpeg_version": media.run(["ffmpeg", "-version"], check).decode().splitlines()[0],
             "ffprobe": result, "source_media": metadata,
             "visual_stream_sha256": media.video_hash(output, check),
@@ -597,8 +604,11 @@ def execute(db, job, check):
                 register(db, row, job, filename, training_markdown(draft, sections), "text/markdown")
         if audio:
             register(db, row, job, "narration.wav", audio.read_bytes(), "audio/wav")
+        # Cues follow the speech that was actually synthesized: a silent segment
+        # gets no cue, and a cue never extends past the end of its own audio.
+        subtitled = _subtitled_script(script)
         for fmt, kind in (("srt", "application/x-subrip"), ("vtt", "text/vtt")):
-            register(db, row, job, f"narration.{fmt}", media.subtitles(script, fmt), kind)
+            register(db, row, job, f"narration.{fmt}", media.subtitles(subtitled, fmt), kind)
         register(db, row, job, "provenance.json", json.dumps(provenance, sort_keys=True).encode(), "application/json")
         row.stage = "awaiting_review"
         db.commit()
@@ -610,8 +620,18 @@ def capabilities():
     vision_url = os.environ.get("NARRATION_VISION_URL") or os.environ.get("AGENT_URL") or ""
     vision_model = os.environ.get("NARRATION_VISION_MODEL") or os.environ.get("AGENT_MODEL") or ""
     vision_digest = os.environ.get("NARRATION_VISION_MODEL_DIGEST") or os.environ.get("AGENT_MODEL_DIGEST") or ""
+    speech = speech_providers.catalog()
     return {
-        "voices": media.VOICES, "speech_engine": "espeak-ng",
+        "voices": media.VOICES, "speech_engine": speech.default_provider or "unavailable",
+        "speech": {
+            "default_provider": speech.default_provider,
+            "default_voice": speech.default_voice,
+            "providers": [
+                {"id": item.id, "status": item.status, "reason": item.reason,
+                 "kind": item.kind, "license": item.license}
+                for item in speech.providers
+            ],
+        },
         "asr_requires_optional_worker_and_approved_model": True,
         "asr_model_present": (model / "model.bin").is_file(),
         "vision_configured": bool(
@@ -620,5 +640,105 @@ def capabilities():
             and re.fullmatch(r"[0-9a-f]{64}", vision_digest.strip().lower())
         ),
         "training_text": training_text_status(),
-        "tts_available_in_this_process": bool(shutil.which("espeak-ng")),
+        "tts_available_in_this_process": any(
+            item.status == "ready" for item in speech.providers
+        ),
+    }
+
+
+PREVIEW_MAX_CHARS = 400
+PREVIEW_FALLBACK_TEXT = (
+    "This is a preview of the selected narration voice. "
+    "Microsoft Entra ID app registrations are managed from the portal."
+)
+
+
+def _preview_text(script: list[dict]) -> str:
+    """Use the approved wording for the preview so terminology is actually audible.
+
+    Only the *first* spoken segment is sampled, truncated at a sentence boundary,
+    and the full script is untouched: a preview never edits or reorders content.
+    """
+    spoken = [item["text"].strip() for item in script if item.get("text", "").strip()]
+    if not spoken:
+        return PREVIEW_FALLBACK_TEXT
+    text = spoken[0]
+    if len(text) <= PREVIEW_MAX_CHARS:
+        return text
+    clipped = text[:PREVIEW_MAX_CHARS]
+    boundary = max(clipped.rfind(". "), clipped.rfind("? "), clipped.rfind("! "))
+    return (clipped[:boundary + 1] if boundary > 80 else clipped).strip()
+
+
+def _preview_provenance(options, sample_text: str, audio: Path) -> dict:
+    measurements = media.synthesis_measurements()
+    return {
+        "schema_version": 1,
+        "operation": "voice_preview",
+        "sample_text_chars": len(sample_text),
+        "sample_text_sha256": hashlib.sha256(sample_text.encode()).hexdigest(),
+        "options": {
+            "tts_provider": options.tts_provider, "tts_voice": options.tts_voice,
+            "tts_model": options.tts_model, "tts_model_revision": options.tts_model_revision,
+            "rate": options.rate, "tts_expressiveness": options.tts_expressiveness,
+            "tts_pronunciation": options.tts_pronunciation,
+        },
+        "synthesis": measurements,
+        "audio_sha256": media.digest(audio),
+        "audio_bytes": audio.stat().st_size,
+        "audio_duration_seconds": round(
+            float(media.probe(audio, lambda: None)["format"]["duration"]), 3),
+    }
+
+
+def _subtitled_script(script: list[dict]) -> list[dict]:
+    """Merge each segment's measured audio into the cue source.
+
+    ``audio_ms`` comes from the synthesis pass, so ``subtitles`` can end a cue at
+    the real end of speech and omit cues for segments that produced no audio.
+    When the measurement is unavailable the script passes through unchanged.
+    """
+    measured = {item.get("segment_id"): item
+                for item in media.synthesis_measurements().get("segments", [])
+                if isinstance(item, dict)}
+    if not measured:
+        return script
+    output = []
+    for item in script:
+        match = measured.get(item.get("id"))
+        entry = dict(item)
+        if match is not None:
+            entry["audio_ms"] = match.get("audio_ms")
+        output.append(entry)
+    return output
+
+
+def _narration_tts_provenance(options, audio, check) -> dict:
+    """Record the engine that actually produced the audio, not the configured one."""
+    if audio is None:
+        return {"provider": "not_run_original_audio_preserved"}
+    measurements = media.synthesis_measurements()
+    catalog = speech_providers.catalog()
+    definition = next((item for item in catalog.providers
+                       if item.id == options.tts_provider), None)
+    version = None
+    if options.tts_provider == "espeak_ng":
+        version = media.run(["espeak-ng", "--version"], check).decode().splitlines()[0]
+    return {
+        "provider": measurements.get("provider", options.tts_provider),
+        "provider_label": definition.label if definition else None,
+        "model": options.tts_model or (definition.model if definition else None),
+        "model_revision": options.tts_model_revision or (
+            definition.model_revision if definition else None),
+        "voice": measurements.get("voice", options.tts_voice or options.voice),
+        "license": definition.license if definition else None,
+        "kind": definition.kind if definition else None,
+        "version": version,
+        "is_legacy_engine": (definition.id in speech_providers.LEGACY_PROVIDERS
+                             if definition else None),
+        "audio_duration_seconds": measurements.get("audio_duration_seconds"),
+        "timeline_seconds": measurements.get("timeline_seconds"),
+        "coverage": measurements.get("coverage"),
+        "segment_audio_sha256": measurements.get("segment_audio_sha256", []),
+        "segments": measurements.get("segments", []),
     }

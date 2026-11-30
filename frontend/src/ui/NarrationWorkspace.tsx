@@ -1,9 +1,52 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
+import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, NarrationTiming, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
 
 const PROCESSING = new Set(["queued", "transcribing", "analyzing_scenes", "drafting_script",
   "synthesizing_audio", "mixing_audio", "verifying_artifact"]);
+
+/**
+ * Shows predicted versus measured narration length and the coverage verdict.
+ *
+ * A script estimate is a plan; only the measured audio says whether speech
+ * actually fills the video. When speech is short, or a render recorded silent
+ * stretches nobody declared, the operator is told here - before approval - not
+ * after a mostly-silent MP4 has been produced.
+ */
+export function NarrationTimingPanel({ timing }: { timing?: NarrationTiming | null }) {
+  if (!timing) return null;
+  const coverage = timing.measured?.coverage ?? null;
+  const measured = timing.measured?.audio_duration_seconds ?? null;
+  const tone = coverage?
+    (coverage.status === "complete" ? "good" : coverage.status === "needs_script_revision" ? "bad" : "warn")
+    : "warn";
+  return <div className="narration-timing" aria-label="Narration timing">
+    <dl className="job-result deliverable-facts">
+      <div><dt>Script estimate</dt><dd>{formatSeconds(timing.predicted_seconds)}</dd></div>
+      <div><dt>Video length</dt><dd>{formatSeconds(timing.timeline_seconds)}</dd></div>
+      <div><dt>Measured speech</dt><dd>{measured === null ? "not rendered yet" : formatSeconds(measured)}</dd></div>
+      {coverage && <div><dt>Coverage</dt>
+        <dd>{Math.round(coverage.overall_coverage * 100)}% spoken · {formatSeconds(coverage.silent_seconds)} silent</dd>
+      </div>}
+    </dl>
+    {coverage && coverage.status !== "complete" && <p role="alert" className={`notice ${tone === "bad" ? "error" : "warning"}`}>
+      {coverage.status === "needs_script_revision"
+        ? "The approved script cannot be spoken in the time it was given. Revise the script or its timing; it will not be sped up or stretched."
+        : `This narration has ${formatSeconds(coverage.silent_seconds)} of undeclared silence. Revise the script or timing, or mark the silence intentional.`}
+    </p>}
+    {coverage?.intentional_silence && coverage.status === "complete" && <p className="fine-print">
+      Silent stretches were declared intentional by the author.
+    </p>}
+  </div>;
+}
+
+function formatSeconds(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const total = Math.round(value * 10) / 10;
+  const minutes = Math.floor(total / 60);
+  const rest = total - minutes * 60;
+  return minutes > 0 ? `${minutes}m ${rest.toFixed(1)}s` : `${rest.toFixed(1)}s`;
+}
 
 export function safeHref(url: string | undefined, trustedOrigin: string | undefined): string | undefined {
   if (!url || !trustedOrigin) return undefined;
@@ -524,6 +567,7 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
       </fieldset>}
       {audio && <button onClick={() => void download(audio.id, "audio")}>Preview narration audio</button>}
       {audioUrl && <audio controls src={audioUrl} aria-label="Approved narration audio" />}
+      <NarrationTimingPanel timing={row.timing} />
       {output && <button onClick={() => void download(output.id, "video")}>Preview completed narration MP4</button>}
       {videoUrl && <><video controls src={videoUrl} aria-label="Narrated source video" style={{ maxWidth: "100%" }} />
         {videoDownloadHref && <a href={videoDownloadHref} download="narrated-video.mp4" rel="noopener">

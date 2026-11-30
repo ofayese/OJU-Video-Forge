@@ -44,6 +44,7 @@ from starlette.requests import Request
 
 from . import deliverables as delivery
 from . import narration as narration_media
+from . import speech_providers
 from .adapters import training_text_status
 from .agents import (
     ALLOWED_TOOLS,
@@ -330,6 +331,17 @@ class NarrationOptionsInput(BaseModel):
     narration_gain: int = Field(default=100, strict=True, ge=0, le=150)
     render_annotations: bool = False
     render_profile: Literal["source_passthrough", "h264_aac"] = "source_passthrough"
+    # Engine selection. Defaults reproduce the previous espeak-ng behaviour, so
+    # client compatibility is unchanged. A neural voice must be named explicitly.
+    tts_provider: str = Field(default="espeak_ng", max_length=32)
+    tts_voice: str = Field(default="", max_length=64)
+    tts_model: str = Field(default="", max_length=128)
+    tts_model_revision: str = Field(default="", max_length=128)
+    tts_expressiveness: float | None = Field(default=None, ge=0.0, le=1.0)
+    tts_pronunciation: list[dict] = Field(default_factory=list, max_length=32)
+    # Declares that silent stretches are intentional (a screen demonstrated
+    # without commentary). Without it, large silence is a coverage defect.
+    intentional_silence: bool = False
 
 
 class ReviewResult(BaseModel):
@@ -1854,8 +1866,6 @@ def _package_stream(path: Path):
         path.unlink(missing_ok=True)
 
 
-
-
 @app.post("/v1/jobs", response_model=JobResult, status_code=202, operation_id="submitVideoJob")
 def create_job(
     payload: CreateJob,
@@ -2315,10 +2325,70 @@ def _narration_result(db, row):
         "revision": row.revision, "approved_revision": row.approved_revision,
         "script": revision.script if revision else [], "analysis": row.analysis,
         "options": row.options,
+        "timing": _narration_timing(db, row, revision),
         "artifacts": [{"id": item.id, "job_id": item.job_id, "filename": item.filename,
                        "media_type": item.media_type, "sha256": item.sha256,
                        "size_bytes": item.size_bytes,
                        "script_revision": spec.get("revision", 0)} for item, spec in artifacts],
+    }
+
+
+def _narration_timing(db, row, revision) -> dict | None:
+    """Predicted vs measured narration duration, so a mismatch is visible early.
+
+    ``predicted`` is the script's own words-per-minute estimate (what the author
+    drew). ``measured`` comes from the last synthesis and is the only value that
+    describes real audio. The difference is what the operator must reconcile
+    before approving a render.
+    """
+    script = revision.script if revision else []
+    if not script:
+        return None
+    rate = int((row.options or {}).get("rate") or 160)
+    predicted_ms = sum(int(item.get("estimated_ms") or 0) for item in script)
+    if predicted_ms <= 0:
+        predicted_ms = int(round(sum(
+            narration_media.speech_seconds(item.get("text") or "", rate)
+            for item in script) * 1000))
+    duration = (row.analysis or {}).get("media", {}).get("format", {}).get("duration")
+    return {
+        "predicted_seconds": round(predicted_ms / 1000, 3),
+        "timeline_seconds": round(float(duration), 3) if duration else None,
+        "measured": _measured_timing(db, row),
+    }
+
+
+def _measured_timing(db, row) -> dict | None:
+    """Coverage recorded by the most recent completed render of this narration.
+
+    Read from the job's ``provenance.json`` (the render's own record), never from
+    the in-process synthesis cache, and never assumed when it is absent.
+    """
+    artifact = db.execute(
+        select(WorkflowArtifact).join(Job, WorkflowArtifact.job_id == Job.id).where(
+            WorkflowArtifact.project_id == row.project_id,
+            WorkflowArtifact.filename == "provenance.json",
+            Job.spec["narration_id"].as_string() == row.id,
+        ).order_by(WorkflowArtifact.created_at.desc())
+    ).scalars().first()
+    if artifact is None:
+        return None
+    try:
+        path = private_file(ARTIFACT_ROOT, artifact.relative_path)
+        if path.stat().st_size != artifact.size_bytes or path.stat().st_size > 262144:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError, OSError):
+        return None
+    tts = data.get("tts") if isinstance(data, dict) else None
+    if not isinstance(tts, dict):
+        return None
+    return {
+        "provider": tts.get("provider"),
+        "voice": tts.get("voice"),
+        "audio_duration_seconds": tts.get("audio_duration_seconds"),
+        "timeline_seconds": tts.get("timeline_seconds"),
+        "coverage": tts.get("coverage"),
     }
 
 
@@ -2757,12 +2827,98 @@ def preview_narration_voice(
     if row.stage not in {"awaiting_script_approval", "script_approved"} or row.revision != payload.expected_revision:
         raise HTTPException(409, "Voice preview requires a current draft")
     return_stage = row.stage
-    row.options = {**row.options, "voice": payload.voice, "rate": payload.rate}
+    row.options = {**row.options, **_speech_option_patch(payload)}
     job = _new_narration_job(db, actor, row, "voice_preview")
     job.spec = {**job.spec, "return_stage": return_stage}
     db.commit()
     dispatch_outbox(job.id)
     return _narration_result(db, row)
+
+
+def _speech_option_patch(payload: "NarrationOptionsInput") -> dict:
+    """Persist exactly the speech controls the selection implies.
+
+    Validated against the *resolved* catalog here, before any job is created, so
+    an unavailable provider or unknown voice is a 422 rather than a worker
+    failure. Unsupported controls are dropped rather than stored, matching the
+    provider contract (``build_request``) used at render time.
+    """
+    provider = payload.tts_provider
+    voice = payload.voice if provider == "espeak_ng" else payload.tts_voice
+    snapshot = speech_providers.catalog()
+    try:
+        definition = speech_providers.resolve_selection(snapshot, provider, voice)
+        speech_providers.build_request(
+            definition, voice, "selection validated", rate=payload.rate,
+            language="en", expressiveness=payload.tts_expressiveness,
+            pronunciation=[speech_providers.PronunciationEdit(**item)
+                           for item in payload.tts_pronunciation],
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc) or "invalid_speech_selection") from exc
+    patch = {
+        "tts_provider": provider,
+        "tts_model": definition.model,
+        "tts_model_revision": definition.model_revision,
+        "tts_voice": voice,
+        "tts_expressiveness": (payload.tts_expressiveness
+                               if definition.supports_expressiveness else None),
+        "tts_pronunciation": list(payload.tts_pronunciation),
+        "rate": payload.rate,
+        "intentional_silence": payload.intentional_silence,
+    }
+    if provider == "espeak_ng":
+        patch["voice"] = voice
+    return patch
+
+
+@app.get("/v1/speech/voices", operation_id="listSpeechVoices")
+def list_speech_voices(
+    actor: Actor = Depends(require_roles(*READ_ROLES)),
+):
+    """Resolved voice catalog: only controls a provider actually supports.
+
+    This is read-only and performs no network access. A provider that is
+    configured but not installed is reported as ``unavailable`` with a reason
+    code instead of being hidden, so the operator knows what to provision.
+    """
+    snapshot = speech_providers.catalog()
+    result = snapshot.model_dump()
+    result["catalog_sha256"] = speech_providers.catalog_digest(snapshot)
+    return result
+
+
+@app.get("/v1/speech/config", operation_id="getSpeechConfiguration")
+def get_speech_configuration(
+    actor: Actor = Depends(require_roles("administrator")),
+):
+    """Redacted speech configuration for an administrator (presence, not values)."""
+    return speech_providers.redacted_config(speech_providers.config_from_settings())
+
+
+@app.get("/v1/projects/{project_id}/narrations/{narration_id}/provenance")
+def get_narration_provenance(
+    project_id: str, narration_id: str,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Generation provenance of the most recent narration render."""
+    row = _narration_row(db, actor, project_id, narration_id)
+    artifact = db.execute(
+        select(WorkflowArtifact).join(Job, WorkflowArtifact.job_id == Job.id).where(
+            WorkflowArtifact.project_id == row.project_id,
+            WorkflowArtifact.filename == "provenance.json",
+            Job.spec["narration_id"].as_string() == row.id,
+        ).order_by(WorkflowArtifact.created_at.desc())
+    ).scalars().first()
+    if artifact is None:
+        raise HTTPException(404, "No narration provenance recorded yet")
+    try:
+        path = private_file(ARTIFACT_ROOT, artifact.relative_path)
+        if path.stat().st_size != artifact.size_bytes or path.stat().st_size > 262144:
+            raise ValueError("provenance_size_mismatch")
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(409, "Narration provenance is unavailable") from exc
 
 
 @app.post("/v1/projects/{project_id}/narrations/{narration_id}/retry", status_code=202)
