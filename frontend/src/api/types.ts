@@ -347,6 +347,10 @@ export interface DeliverableNarrationFacts {
   stage: string | null;
   revision: number | null;
   approved_revision: number | null;
+  /** Measured length of the synthesized speech, from the job's provenance. */
+  audio_duration_seconds: number | null;
+  timeline_seconds: number | null;
+  is_legacy_engine: boolean | null;
 }
 
 export interface DeliverableSourceMedia {
@@ -378,6 +382,14 @@ export interface Deliverable {
   operation: string;
   product_name: string;
   output_type: "video" | "audio" | "other";
+  /** Human-facing product type (timeline render, narrated video, ...). */
+  product_type: string;
+  /** True only when the product carries a registered narration audio track. */
+  has_narration: boolean;
+  audio_present: boolean;
+  audio_duration_seconds: number | null;
+  timeline_seconds: number | null;
+  is_legacy_engine: boolean | null;
   created_at: string | null;
   updated_at: string | null;
   source_media: DeliverableSourceMedia | null;

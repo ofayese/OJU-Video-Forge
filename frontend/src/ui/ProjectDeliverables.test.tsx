@@ -4,6 +4,7 @@ import { ApiError } from "../api/client";
 import type { Deliverable, DeliverableList } from "../api/types";
 import {
   DeliverablesView,
+  audioLabel,
   formatBytes,
   formatDate,
   formatDuration,
@@ -35,6 +36,12 @@ function deliverable(overrides: Partial<Deliverable> = {}): Deliverable {
     operation: "narrate_existing_video",
     product_name: "reset-app-registration (narrated)",
     output_type: "video",
+    product_type: "Narrated instructional video",
+    has_narration: true,
+    audio_present: true,
+    audio_duration_seconds: 84.5,
+    timeline_seconds: 90.12,
+    is_legacy_engine: false,
     created_at: "2026-11-20T10:00:00Z",
     updated_at: "2026-11-20T10:05:00Z",
     source_media: {
@@ -45,7 +52,8 @@ function deliverable(overrides: Partial<Deliverable> = {}): Deliverable {
     narration: {
       provider: "espeak_ng", voice: "en-us", model: "espeak-ng", model_revision: "1.52",
       render_profile: "source_passthrough", stage: "awaiting_review", revision: 2,
-      approved_revision: 2,
+      approved_revision: 2, audio_duration_seconds: 84.5, timeline_seconds: 90.12,
+      is_legacy_engine: false,
     },
     render_profile: "source_passthrough",
     workflow_status: "approved",
@@ -183,6 +191,34 @@ describe("Project Deliverables section", () => {
     expect(html).toContain("source_passthrough");
     expect(html).toContain("5.0 MB");
     expect(html).toContain("reset-app-registration.mp4");
+  });
+
+  it("distinguishes a narrated video from a silent timeline render", () => {
+    const narrated = deliverable();
+    const timeline = deliverable({
+      job_id: "job-timeline", operation: "render_timeline_v1",
+      product_name: "reset-app-registration (render_timeline_v1)",
+      product_type: "Timeline render",
+      narration_id: null, narration: null, has_narration: false, audio_present: false,
+      audio_duration_seconds: null, timeline_seconds: null,
+      artifacts: ARTIFACTS.filter((artifact) => artifact.kind !== "audio"
+        && artifact.kind !== "subtitles"),
+    });
+    const items = [narrated, timeline];
+    const html = view({ data: listing(items), visible: items });
+    expect(html).toContain("Narrated instructional video");
+    expect(html).toContain("Narration audio (1:25)");
+    expect(html).toContain("Timeline render");
+    // A silent output must not claim a narration track it does not have.
+    expect(html).toContain("No audio track");
+  });
+
+  it("reports measured narration length only when it is known", () => {
+    expect(audioLabel(deliverable())).toBe("Narration audio (1:25)");
+    expect(audioLabel(deliverable({ audio_duration_seconds: null })))
+      .toBe("Narration audio");
+    expect(audioLabel(deliverable({ has_narration: false, audio_present: false })))
+      .toBe("No audio track");
   });
 
   it("does not advertise a package or final label for an unapproved output", () => {

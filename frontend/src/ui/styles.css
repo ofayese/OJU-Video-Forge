@@ -110,6 +110,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
 }
 .deliverable-head { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
 .deliverable-head strong { overflow-wrap: anywhere; }
+.deliverable-product { margin: 4px 0 0; font-size: .85rem; color: var(--muted); }
 .deliverable-state { margin: 6px 0 0; font-size: .8rem; font-weight: 700; letter-spacing: .02em; }
 .deliverable-state.good { color: var(--accent); }
 .deliverable-state.warn { color: #e5c07b; }

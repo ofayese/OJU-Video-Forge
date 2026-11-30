@@ -425,23 +425,32 @@ def _narration_provenance(db, job: Job) -> Narration | None:
     return narration_for_job(db, job)
 
 
-def _narration_facts(narration: Narration | None) -> dict | None:
-    """Engine/voice facts come from the authoritative record, never a constant."""
+def _narration_facts(narration: Narration | None, tts: dict | None = None) -> dict | None:
+    """Engine/voice facts come from the authoritative record, never a constant.
+
+    ``tts`` is the generation block written into the job's provenance. Its
+    measured ``audio_duration_seconds`` is what lets a listing say whether the
+    synthesized speech actually spans the video, instead of assuming it does.
+    """
     if narration is None:
         return None
     options = narration.options or {}
+    tts = tts or {}
     provider = options.get("tts_provider") or (
         "espeak_ng" if options.get("voice") else None
     )
     return {
-        "provider": provider,
-        "voice": options.get("tts_voice") or options.get("voice"),
+        "provider": provider or tts.get("provider"),
+        "voice": options.get("tts_voice") or options.get("voice") or tts.get("voice"),
         "model": options.get("tts_model") or None,
         "model_revision": options.get("tts_model_revision") or None,
         "render_profile": options.get("render_profile"),
         "stage": narration.stage,
         "revision": narration.revision,
         "approved_revision": narration.approved_revision,
+        "audio_duration_seconds": tts.get("audio_duration_seconds"),
+        "timeline_seconds": tts.get("timeline_seconds"),
+        "is_legacy_engine": tts.get("is_legacy_engine"),
     }
 
 
@@ -455,6 +464,7 @@ def describe_job(db, job: Job, root: Path = ARTIFACT_ROOT) -> dict:
     video = next((item for item in artifacts if item.media_type in PREVIEW_MEDIA_TYPES), None)
     ready = delivery_ready(db, job, artifacts)
     reviewable = review_accessible(db, job, artifacts)
+    product = deliverable_product(job, artifacts, narration, (provenance or {}).get("tts"))
     return {
         "job_id": job.id,
         "project_id": job.project_id,
@@ -462,6 +472,7 @@ def describe_job(db, job: Job, root: Path = ARTIFACT_ROOT) -> dict:
         "product_name": _product_name(job, source, artifacts),
         "output_type": "video" if video else ("audio" if any(
             item.media_type.startswith("audio/") for item in artifacts) else "other"),
+        **product,
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "updated_at": job.updated_at.isoformat() if job.updated_at else None,
         "source_media": None if source is None else {
@@ -469,7 +480,7 @@ def describe_job(db, job: Job, root: Path = ARTIFACT_ROOT) -> dict:
             "size_bytes": source.size_bytes,
         },
         "narration_id": narration.id if narration else None,
-        "narration": _narration_facts(narration),
+        "narration": _narration_facts(narration, (provenance or {}).get("tts")),
         "render_profile": ((narration.options or {}).get("render_profile")
                            if narration else None) or (provenance or {}).get("render_profile"),
         "workflow_status": job.status,
@@ -540,6 +551,48 @@ def artifact_kind(filename: str, media_type: str) -> str:
     if name == "provenance.json" or media_type == "application/json":
         return "provenance"
     return "other"
+
+
+def _has_narration_track(artifacts: list[WorkflowArtifact], narration: Narration | None) -> bool:
+    """Whether the product is meant to carry narration audio.
+
+    Read from evidence, never assumed: a written narration record plus a
+    registered audio waveform. A silent timeline render has neither and must
+    not be described as narrated.
+    """
+    if narration is None:
+        return False
+    return any(item.media_type.startswith("audio/") for item in artifacts)
+
+
+def deliverable_product(job: Job, artifacts: list[WorkflowArtifact],
+                        narration: Narration | None,
+                        tts: dict | None) -> dict:
+    """A human-meaningful product type, so every MP4 is not one generic "video".
+
+    ``operation`` is what the pipeline ran; ``product_type`` is what the user
+    actually holds. They differ for narration, which is stored as a
+    ``narrate_existing_video`` job but delivers a narrated video.
+    """
+    has_narration = _has_narration_track(artifacts, narration)
+    if job.operation == "narrate_existing_video":
+        label = "Narrated instructional video"
+    elif job.operation == "render_timeline_v1":
+        label = "Timeline render"
+    elif job.operation == "render_test":
+        label = "Test render"
+    elif job.operation == "wan22_t2v":
+        label = "Generated video"
+    else:
+        label = job.operation
+    return {
+        "product_type": label,
+        "has_narration": has_narration,
+        "audio_present": has_narration,
+        "audio_duration_seconds": (tts or {}).get("audio_duration_seconds"),
+        "timeline_seconds": (tts or {}).get("timeline_seconds"),
+        "is_legacy_engine": (tts or {}).get("is_legacy_engine"),
+    }
 
 
 def _product_name(job: Job, source: MediaAsset | None, artifacts: list[WorkflowArtifact]) -> str:
@@ -684,7 +737,7 @@ def build_manifest(db, job: Job, entries: list[tuple[str, WorkflowArtifact]],
             "size_bytes": source.size_bytes,
         },
         "generation": {
-            "narration": _narration_facts(narrator),
+            "narration": _narration_facts(narrator, (provenance or {}).get("tts")),
             "tts": (provenance or {}).get("tts"),
             "transcription": (provenance or {}).get("transcription"),
             "render_profile": (provenance or {}).get("render_profile"),

@@ -978,6 +978,64 @@ def test_narration_provider_is_read_from_the_record_not_assumed(harness):
     assert manifest["review_status"] == "approved"
 
 
+def test_product_type_distinguishes_narration_from_a_silent_timeline_render(harness):
+    """Every MP4 used to render as one generic product; a timeline render is silent."""
+    session = harness["sessions"]
+    narrated = approved_job(harness)
+    timeline_job = str(uuid.uuid4())
+    timeline_video = str(uuid.uuid4())
+    with session() as db:
+        data = b"\x00\x00\x00\x18ftypmp42timeline-only"
+        write_private_file(harness["root"],
+                           f"{timeline_job}/{timeline_video}/video.mp4", data)
+        db.add(Job(id=timeline_job, owner="owner", owner_principal_kind="user",
+                   owner_principal_id=OWNER, project_id="project-1", media_id="media-1",
+                   operation="render_timeline_v1", status="approved", spec={},
+                   artifact_id=timeline_video, artifact_sha256=None))
+        db.add(WorkflowArtifact(
+            id=timeline_video, job_id=timeline_job, project_id="project-1",
+            owner="owner", relative_path=f"{timeline_job}/{timeline_video}/video.mp4",
+            filename="video.mp4", media_type="video/mp4", sha256=hashlib.sha256(data).hexdigest(),
+            size_bytes=len(data)))
+        db.get(Job, timeline_job).artifact_sha256 = hashlib.sha256(data).hexdigest()
+        db.commit()
+    harness["as_user"](OWNER)
+    body = harness["client"].get("/v1/projects/project-1/deliverables",
+                                 headers=harness["headers"](OWNER)).json()
+    rows = {row["job_id"]: row for row in body["deliverables"]}
+    assert rows[narrated["job_id"]]["product_type"] == "Narrated instructional video"
+    assert rows[narrated["job_id"]]["has_narration"] is True
+    assert rows[narrated["job_id"]]["audio_present"] is True
+    assert rows[narrated["job_id"]]["narration"]["audio_duration_seconds"] == 84.5
+    assert rows[timeline_job]["product_type"] == "Timeline render"
+    # A silent output must never be labelled as carrying narration.
+    assert rows[timeline_job]["has_narration"] is False
+    assert rows[timeline_job]["audio_present"] is False
+    assert rows[timeline_job]["delivery_ready"] is True
+
+
+def test_narration_span_comes_from_measured_audio_not_the_timeline(harness):
+    """A speech track shorter than the video is reported honestly."""
+    session = harness["sessions"]
+    target = approved_job(harness)
+    with session() as db:
+        db.get(Narration, target["narration_id"]).options = {
+            "render_profile": "source_passthrough", "workflow": "narration",
+            "voice": "en-us", "tts_provider": "espeak_ng",
+        }
+        db.commit()
+    harness["as_user"](OWNER)
+    row = next(
+        item for item in harness["client"].get(
+            "/v1/projects/project-1/deliverables",
+            headers=harness["headers"](OWNER)).json()["deliverables"]
+        if item["job_id"] == target["job_id"])
+    assert row["narration"]["provider"] == "espeak_ng"
+    assert row["narration"]["audio_duration_seconds"] == 84.5
+    assert row["narration"]["timeline_seconds"] == 85.0
+    assert row["narration"]["is_legacy_engine"] is False
+
+
 def test_listing_pages_without_losing_identity(harness):
     created = [approved_job(harness, files=[("video.mp4", "video/mp4")]) for _ in range(5)]
     harness["as_user"](OWNER)

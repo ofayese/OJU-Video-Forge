@@ -109,6 +109,17 @@ function downloadables(item: Deliverable): DeliverableArtifact[] {
   );
 }
 
+/**
+ * Whether the product carries narration audio, stated from evidence only.
+ * A timeline render has no audio track, so it is never described as narrated.
+ */
+export function audioLabel(item: Deliverable): string {
+  if (!item.has_narration) return "No audio track";
+  const seconds = item.audio_duration_seconds;
+  if (seconds && seconds > 0) return `Narration audio (${formatDuration(seconds)})`;
+  return "Narration audio";
+}
+
 export function ProjectDeliverables({ projectId, token, refreshKey = 0 }: {
   projectId: string;
   token: string;
@@ -353,6 +364,7 @@ export function DeliverableCard({ item, action, detailOpen, preview, onToggleDet
     <div className="deliverable-head">
       <div>
         <strong>{item.product_name}</strong>
+        <p className="deliverable-product">{item.product_type}</p>
         <p className={`deliverable-state ${tone}`}>{STATE_LABELS[item.delivery_state]}</p>
       </div>
       <span className="tag">{item.operation}</span>
@@ -364,6 +376,7 @@ export function DeliverableCard({ item, action, detailOpen, preview, onToggleDet
       <div><dt>Resolution</dt><dd>{item.media?.width && item.media.height
         ? `${item.media.width} × ${item.media.height}` : "—"}</dd></div>
       <div><dt>Source</dt><dd>{item.source_media?.filename ?? "—"}</dd></div>
+      <div><dt>Audio</dt><dd>{audioLabel(item)}</dd></div>
       <div><dt>Render profile</dt><dd>{item.render_profile ?? "—"}</dd></div>
       <div><dt>Size</dt><dd>{video ? formatBytes(video.size_bytes) : "—"}</dd></div>
     </dl>
@@ -459,7 +472,8 @@ function ArtifactDetails({ item, onDownload, busy, action }: {
         ? `${item.review.decision} by ${item.review.actor}` : "no recorded decision"}</dd></div>
     </dl>
     {generation && <dl className="job-result">
-      <div><dt>Speech provider</dt><dd>{generation.provider ?? "—"}</dd></div>
+      <div><dt>Speech provider</dt><dd>{generation.provider ?? "—"}
+        {generation.is_legacy_engine && <span className="muted"> (legacy engine)</span>}</dd></div>
       <div><dt>Voice</dt><dd>{generation.voice ?? "—"}</dd></div>
       <div><dt>Model</dt><dd>{generation.model ?? "—"}</dd></div>
       <div><dt>Script revision</dt><dd>{generation.approved_revision ?? generation.revision ?? "—"}</dd></div>
