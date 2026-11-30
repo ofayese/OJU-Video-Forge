@@ -1,0 +1,15 @@
+﻿correct server -> ok=True
+   {'case': 'whole', 'range': None, 'status': 200, 'bytes': 112896, 'content_range': None, 'content_length': '112896', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'beginning', 'range': 'bytes=0-28223', 'status': 206, 'bytes': 28224, 'content_range': 'bytes 0-28223/112896', 'content_length': '28224', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'middle', 'range': 'bytes=56448-84671', 'status': 206, 'bytes': 28224, 'content_range': 'bytes 56448-84671/112896', 'content_length': '28224', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'near_end', 'range': 'bytes=84672-112895', 'status': 206, 'bytes': 28224, 'content_range': 'bytes 84672-112895/112896', 'content_length': '28224', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'suffix', 'range': 'bytes=-28224', 'status': 206, 'bytes': 28224, 'content_range': 'bytes 84672-112895/112896', 'content_length': '28224', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'open_ended', 'range': 'bytes=56448-', 'status': 206, 'bytes': 56448, 'content_range': 'bytes 56448-112895/112896', 'content_length': '56448', 'accept_ranges': 'bytes', 'bytes_match': True, 'content_range_ok': True, 'ok': True}
+   {'case': 'unsatisfiable_start', 'range': 'bytes=112896-113919', 'status': 416, 'bytes': 44, 'content_range': 'bytes */112896', 'content_range_ok': True, 'ok': True}
+   {'case': 'unsatisfiable_open', 'range': 'bytes=112906-', 'status': 416, 'bytes': 44, 'content_range': 'bytes */112896', 'content_range_ok': True, 'ok': True}
+   {'case': 'suffix_zero', 'range': 'bytes=-0', 'status': 416, 'bytes': 44, 'content_range': 'bytes */112896', 'content_range_ok': True, 'ok': True}
+   {'case': 'malformed_header', 'range': 'items=0-9', 'status': 200, 'bytes': 112896, 'content_range': None, 'bytes_match': True, 'ok': True}
+server omitting Content-Range -> ok=False (expected False)
+size mismatch -> ok=False (expected False)
+dict(headers).get('Content-Range') -> None (this is the defect the harness used to report)
+PASS: corrected harness handles size-derived ranges and 416 correctly

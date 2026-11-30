@@ -1,0 +1,2 @@
+﻿mutation run: ['2 failed in 0.51s']
+RESULT: tests catch the defect

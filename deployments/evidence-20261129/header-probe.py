@@ -1,11 +1,14 @@
 """Independent, read-only header probe for Project Deliverables.
 
 Uses http.client (raw bytes, no urllib header object) against both the frontend
-origin (nginx proxy) and, optionally, a direct API origin. Credentials arrive on
-stdin as a single JSON line; nothing is printed that contains the password or
-token.
+origin (nginx proxy) and, optionally, a direct API origin. Reads one JSON line
+from stdin: {"username": ..., "password": ..., "origins": [...]} - the probe logs
+in itself, so the session token never leaves this process. The password is not
+printed and becomes unreachable immediately after login.
 
 Read-only: GETs plus POST /access-ticket (which only mints a short-lived ticket).
+
+    python deployments/evidence-20261129/header-probe.py < payload.json
 """
 
 from __future__ import annotations
@@ -39,11 +42,12 @@ def hdrs(pairs):
 
 
 def probe(origin, token):
+    """Header + range checks for one origin (nginx or direct API)."""
     out = {"origin": origin}
     auth = {"Authorization": f"Bearer {token}"} if token else {}
     base = f"/v1/projects/{PROJECT}/deliverables"
 
-    status, pairs, body = call(origin, "GET", base, headers=auth)
+    status, _pairs, body = call(origin, "GET", base, headers=auth)
     listing = json.loads(body) if status == 200 else {}
     row = next((r for r in listing.get("deliverables", [])
                 if r.get("job_id") == JOB), None)
@@ -132,9 +136,24 @@ def probe(origin, token):
 
 def main() -> int:
     payload = json.loads(sys.stdin.readline())
+    password = payload.get("password", "")
+    origins = payload.get("origins", [])
+    if not origins:
+        print(json.dumps({"error": "no origins"}, indent=2))
+        return 2
+    body = json.dumps({"username": payload.get("username", "ojutest"),
+                       "password": password}).encode()
+    password = ""
+    status, _pairs, raw = call(origins[0], "POST", "/v1/auth/session",
+                               headers={"Content-Type": "application/json"}, body=body)
+    if status != 200:
+        print(json.dumps({"error": f"login -> {status}"}, indent=2))
+        return 2
+    token = json.loads(raw)["access_token"]
     results = {"origins": []}
-    for origin in payload.get("origins", []):
-        results["origins"].append(probe(origin, payload.get("token", "")))
+    for origin in origins:
+        results["origins"].append(probe(origin, token))
+    token = ""
     print(json.dumps(results, indent=2))
     return 0
 

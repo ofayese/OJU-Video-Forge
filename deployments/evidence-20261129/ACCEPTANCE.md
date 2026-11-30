@@ -1,6 +1,11 @@
 # Project Deliverables — operator acceptance and verification (2026-11-29)
 
-**Classification: `DELIVERABLES_DEPLOYED_BROWSER_ACCEPTANCE_PENDING`**
+**Classification: `DELIVERABLES_API_ACCEPTED_BROWSER_VERIFICATION_PENDING`**
+
+> **Update 2026-11-30** — the automated API acceptance has run and passed.
+> See `ACCEPTANCE-HEADERS-AND-BROWSER.md` for the header/range root cause,
+> the corrected harness, and the browser acceptance driver. What remains is a real
+> signed-in `<video>` play/pause/seek run on this host.
 
 The API and frontend are deployed and running from independently verified images.
 Everything that can be checked without a human login has PASSED. What remains is the

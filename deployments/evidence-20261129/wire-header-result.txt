@@ -1,0 +1,24 @@
+﻿/range 206
+  wire: 'date': 'Mon, 30 Nov 2026 00:36:14 GMT'
+  wire: 'server': 'uvicorn'
+  wire: 'content-disposition': 'inline; filename="video.mp4"'
+  wire: 'content-range': 'bytes 0-9/100'
+  wire: 'content-length': '10'
+  wire: 'accept-ranges': 'bytes'
+  wire: 'x-content-sha256': 'abc'
+  wire: 'content-type': 'video/mp4'
+  dict() keys: ['date', 'server', 'content-disposition', 'content-range', 'content-length', 'accept-ranges', 'x-content-sha256', 'content-type']
+  dict.get('Content-Disposition') -> None
+  dict.get('content-disposition') -> 'inline; filename="video.mp4"'
+  Message.get('Content-Disposition') -> 'inline; filename="video.mp4"'
+  Message.get('Content-Range') -> 'bytes 0-9/100'
+/plain 200
+  wire: 'date': 'Mon, 30 Nov 2026 00:36:14 GMT'
+  wire: 'server': 'uvicorn'
+  wire: 'content-length': '11'
+  wire: 'content-type': 'application/json'
+  dict() keys: ['date', 'server', 'content-length', 'content-type']
+  dict.get('Content-Disposition') -> None
+  dict.get('content-disposition') -> None
+  Message.get('Content-Disposition') -> None
+  Message.get('Content-Range') -> None

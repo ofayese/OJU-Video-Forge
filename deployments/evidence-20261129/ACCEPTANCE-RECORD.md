@@ -1,6 +1,16 @@
 # Project Deliverables — post-deployment acceptance record (2026-11-29)
 
-**Classification: `DELIVERABLES_DEPLOYED_BROWSER_ACCEPTANCE_PENDING`**
+**Classification: `DELIVERABLES_API_ACCEPTED_BROWSER_VERIFICATION_PENDING`**
+
+> **Update 2026-11-30** — the authenticated API acceptance (as `ojutest`, project
+> `testproject-1`) has since passed: login, listing, MP4 download with SHA-256
+> match (`870cfcb4…a1c`, 112,948 bytes), preview, ZIP with a verified manifest,
+> and access-control checks. The `Content-Range` / `Content-Disposition` `null`
+> values and the failed seeks in that report were **acceptance-harness defects**
+> (case-sensitive lookup over a `dict()` of lowercase wire headers; fixed seek
+> offsets past EOF correctly answered `416`). See
+> `ACCEPTANCE-HEADERS-AND-BROWSER.md`. No API or nginx change is required. Browser
+> playback/seeking remains unobserved and is still the open item.
 
 The authenticated user workflow has **not** been executed. The project's only member is
 `akoso` (owner); no agent may set, reset, guess, or impersonate that credential, and no
