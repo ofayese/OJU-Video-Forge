@@ -90,9 +90,9 @@ def test_queue_name_is_pinned(monkeypatch):
     monkeypatch.setenv("OJU_CANARY_TELEMETRY_SEQUENCE", "1")
     import importlib
 
-    import app.canary_worker as module
-
     with pytest.raises(SystemExit):
+        import app.canary_worker as module
+
         importlib.reload(module)
 
 
