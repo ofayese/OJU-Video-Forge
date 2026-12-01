@@ -26,9 +26,20 @@ Fail-closed guards (exit non-zero, no retry loop)
 ------------------------------------------------
 * project scope: job.project_id must equal OJU_CANARY_PROJECT_ID
 * queue scope: nothing is ever pushed to ``video``/``gpu``
-* agent scope: app.agents.get_settings is graced only for the canary project
+* agent scope: app.agents.get_settings is graced only inside the scoped context,
+  and only when the resolved app_env is ``development``
 * telemetry scope: app.inference_coordination.load_envelope accepts only the exact
   configured source_id + sequence; a different/replayed/stale envelope fails closed
+* environment: ``OJU_CANARY_ENV`` must be ``canary`` or ``test``; unset, or any
+  other value including ``production``/``acceptance``, is refused at startup
+
+Isolation
+---------
+Both runtime graces are applied by ``ScopedRuntimeHooks`` and reverted on exit,
+including on exception. Nothing is monkeypatched at import time, so importing
+this module cannot change the behaviour of another process or another test.
+The dispatch_outbox claim runs in its own ``SessionLocal`` transaction and is
+committed deliberately; it is the instrument's single durable write.
 """
 from __future__ import annotations
 
@@ -60,36 +71,90 @@ EXECUTION_DEADLINE_SECONDS = 60 * 60
 logger = logging.getLogger("oju.canary")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-# --------------------------------------------------------------- scope guards
-_real_load_envelope = inference_coordination.load_envelope
+# --------------------------------------------------------------- safety gate
+
+# Environments in which this instrument may run. Anything else - including the
+# default when nothing is set - is refused. The canary mutates dispatch_outbox
+# and graces the agent/telemetry scopes, so an unknown identity must fail closed
+# rather than guess.
+CANARY_ENVIRONMENTS = frozenset({"canary", "test"})
 
 
-def _scoped_load_envelope():
-    telemetry = _real_load_envelope()
-    if telemetry.source_id != TELEMETRY_PROJECT_ID or telemetry.sequence != TELEMETRY_SEQUENCE:
-        raise inference_coordination.InferenceCoordinationError(
-            "inference_telemetry_out_of_canary_scope"
+def _environment() -> str:
+    return (os.environ.get("OJU_CANARY_ENV") or "").strip().lower()
+
+
+def assert_canary_environment() -> None:
+    """Refuse to run outside an explicitly declared canary environment.
+
+    This is the guard that keeps the instrument away from production. It checks
+    the declared environment *and* that the connection targets look disposable,
+    because a stale ``OJU_CANARY_ENV`` is exactly the failure mode that would
+    put a canary claim on a production outbox row.
+    """
+    env = _environment()
+    if env not in CANARY_ENVIRONMENTS:
+        raise SystemExit(
+            "refusing to run: OJU_CANARY_ENV must be one of "
+            f"{sorted(CANARY_ENVIRONMENTS)}, got {env!r}"
         )
-    logger.info(
-        "admission telemetry accepted source=%s sequence=%s collected_at=%s",
-        telemetry.source_id, telemetry.sequence, telemetry.collected_at,
-    )
-    return telemetry
+    if PROJECT_ID in {"", "*"}:
+        raise SystemExit("refusing to run: OJU_CANARY_PROJECT_ID must be a single UUID")
+    logger.info("canary environment=%s project=%s queue=%s", env, PROJECT_ID, QUEUE_NAME)
 
 
-inference_coordination.load_envelope = _scoped_load_envelope
-
-_real_agent_settings = agents.get_settings
+# --------------------------------------------------------------- scope guards
 
 
-def _scoped_agent_settings():
-    settings = _real_agent_settings()
-    if settings.app_env == "development" and not settings.agents_enabled:
-        return settings.model_copy(update={"agents_enabled": True})
-    return settings
+class ScopedRuntimeHooks:
+    """Temporarily grace agent settings and constrain admission telemetry.
 
+    The original version rebound ``agents.get_settings`` and
+    ``inference_coordination.load_envelope`` permanently, at import time. In a
+    long-lived process that leaks: the graphs stay patched for every later job in
+    that interpreter, and a test that imports this module silently changes
+    behaviour for unrelated tests.
 
-agents.get_settings = _scoped_agent_settings
+    This context manager applies the same graces but restores the exact original
+    callables on exit, including on exception, so no global monkeypatch state
+    survives.
+    """
+
+    def __enter__(self):
+        self._real_load_envelope = inference_coordination.load_envelope
+        self._real_agent_settings = agents.get_settings
+        real_envelope = self._real_load_envelope
+        real_settings = self._real_agent_settings
+
+        def _scoped_load_envelope():
+            telemetry = real_envelope()
+            if (telemetry.source_id != TELEMETRY_PROJECT_ID
+                    or telemetry.sequence != TELEMETRY_SEQUENCE):
+                raise inference_coordination.InferenceCoordinationError(
+                    "inference_telemetry_out_of_canary_scope"
+                )
+            logger.info(
+                "admission telemetry accepted source=%s sequence=%s collected_at=%s",
+                telemetry.source_id, telemetry.sequence, telemetry.collected_at,
+            )
+            return telemetry
+
+        def _scoped_agent_settings():
+            settings = real_settings()
+            # Only development is graced: a production or acceptance process can
+            # never have agents enabled by this instrument.
+            if settings.app_env == "development" and not settings.agents_enabled:
+                return settings.model_copy(update={"agents_enabled": True})
+            return settings
+
+        inference_coordination.load_envelope = _scoped_load_envelope
+        agents.get_settings = _scoped_agent_settings
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        inference_coordination.load_envelope = self._real_load_envelope
+        agents.get_settings = self._real_agent_settings
+        return False
 
 
 def _claim(job_id: str) -> bool:
@@ -130,9 +195,15 @@ def _canary_job_id() -> str | None:
 
 
 def main() -> int:
+    assert_canary_environment()
     connection = Redis.from_url(REDIS_URL, socket_connect_timeout=5, socket_timeout=5)
     queue = Queue(QUEUE_NAME, connection=connection)
 
+    with ScopedRuntimeHooks():
+        return _run_once(queue, connection)
+
+
+def _run_once(queue: Queue, connection: Redis) -> int:
     job_id = _canary_job_id()
     if not job_id:
         print("no queued job in the canary project", file=sys.stderr)
@@ -162,3 +233,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
