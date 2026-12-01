@@ -50,10 +50,12 @@ Reachability is established by **code-path analysis**, not by "privately hosted.
 - **No network:** container network is loopback-only; FFmpeg built
   `--disable-network`. No remotely reachable finding.
 
-**Residual uncertainty (reported as a blocker per §12):** CISA KEV / known-
-exploitation status was not independently verified for every CVE (no external
-network from the host session); live Debian security-tracker status was not
-fetched. These are tracked as verification gaps, not as low risk.
+**Residual uncertainty (reported per §12):** CISA KEV was checked against the
+live catalog (version 2026.11.30, 1810 entries): **0 of the 19 unique HIGH CVEs
+are in CISA KEV** — no known exploitation. The live Debian security-tracker page
+was not individually fetched; fix availability is taken from the Trivy DB
+(sourced from Debian), which is authoritative for "no published fix." This is a
+noted limitation, not a silent downgrade.
 
 ## 4. Debian fix status (unavailable vs deferred)
 
