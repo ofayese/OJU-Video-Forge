@@ -24,6 +24,7 @@ regexes = ['''^(sha256:)?[0-9a-fA-F]{64}$''']
 # that weak secrets are rejected. It is a literal placeholder, not a credential.
 [[allowlists]]
 description = "Allow the intentional weak-password fixture in the acceptance harness."
+condition = "AND"
 paths = ['''(^|.*/)tests/test_acceptance_harness\.py$''']
 regexTarget = "secret"
 regexes = ['''^pw-secret-12345$''']
