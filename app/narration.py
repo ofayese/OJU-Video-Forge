@@ -201,7 +201,8 @@ def probe(path: Path, check: Callable[[], None]) -> dict:
     result = json.loads(run([
         "ffprobe", "-v", "error", "-show_entries",
         "format=start_time,duration:stream=codec_type,codec_name,width,height,"
-        "sample_aspect_ratio,avg_frame_rate,duration,start_time,time_base",
+        "sample_aspect_ratio,avg_frame_rate,duration,start_time,time_base,"
+        "sample_rate,channels",
         "-of", "json", str(path),
     ], check))
     duration = float(result.get("format", {}).get("duration", 0))
@@ -1232,7 +1233,13 @@ def mux(source: Path, audio: Path | None, output: Path, metadata: dict,
         raise NarrationError("derived_video_geometry_or_timing_changed")
     if abs(float(result["format"]["duration"]) - duration) > 0.15:
         raise NarrationError("derived_video_duration_changed")
-    if not options.render_annotations and video_hash(source, check) != video_hash(output, check):
+    # The visual stream must be bit-identical unless the render deliberately
+    # re-encoded it. ``h264_aac`` encodes video (-c:v <encoder>), so comparing the
+    # coded stream there would reject every H.264 render; geometry, frame rate and
+    # duration are still checked above, and the frame-content hash below still
+    # proves no frame was dropped or reordered.
+    if not options.render_annotations and options.render_profile != "h264_aac" \
+            and video_hash(source, check) != video_hash(output, check):
         raise NarrationError("derived_visual_stream_changed")
     if options.audio_mode == "preserve" and has_audio and audio_hash(source, check) != audio_hash(output, check):
         raise NarrationError("preserved_audio_stream_changed")

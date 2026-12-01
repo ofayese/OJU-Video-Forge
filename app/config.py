@@ -63,6 +63,41 @@ class Settings(BaseModel):
     forge_chatgpt_token: str = Field(default="")
     db_password: str = ""
 
+    # --- Speech synthesis (app/speech_providers.py) -----------------------
+    # Local-first: eSpeak NG remains the explicit legacy default until an owner
+    # provisions a neural model, so this upgrade changes no production render
+    # on its own. Nothing here downloads a model or contacts a provider.
+    tts_default_provider: str = Field(default="espeak_ng", max_length=32)
+    tts_default_voice: str = Field(default="en-us", max_length=64)
+    # Owner-provisioned local model directory (never fetched automatically).
+    tts_kokoro_model_dir: str = ""
+    tts_kokoro_repo_id: str = "hexgrad/Kokoro-82M"
+    tts_kokoro_native_wpm: float = Field(default=165.0, gt=0, le=400)
+    # Validation-only processes (the API) set this: synthesis happens on the
+    # render worker, so readiness is decided by provisioning, not by a local
+    # neural stack that this image deliberately does not carry.
+    tts_kokoro_delegated: bool = False
+    tts_chatterbox_model_dir: str = ""
+    # Hosted provider: disabled by default and never a fallback.
+    tts_elevenlabs_enabled: bool = False
+    tts_elevenlabs_api_key: str = ""
+    tts_elevenlabs_model: str = Field(default="eleven_multilingual_v2", max_length=64)
+    tts_elevenlabs_base_url: str = "https://api.elevenlabs.io"
+    tts_elevenlabs_region: str = ""
+    # Separate, explicit consent for sending script text off-host. Required in
+    # addition to the API key; absence means the adapter refuses to run.
+    tts_elevenlabs_consent_token: str = ""
+    tts_elevenlabs_monthly_char_budget: int = Field(default=10000, ge=0)
+    tts_elevenlabs_consumed_chars: int = Field(default=0, ge=0)
+    tts_elevenlabs_timeout_seconds: float = Field(default=60.0, gt=0, le=600)
+
+    @field_validator("tts_default_provider")
+    @classmethod
+    def validate_tts_provider(cls, value: str) -> str:
+        if value not in {"espeak_ng", "kokoro", "chatterbox", "elevenlabs"}:
+            raise ValueError("must be a known speech provider")
+        return value
+
     @field_validator("app_base_url", "api_base_url")
     @classmethod
     def validate_http_url(cls, value: str) -> str:
@@ -131,6 +166,23 @@ class Settings(BaseModel):
             "forge_openwebui_token": os.getenv("FORGE_OPENWEBUI_TOKEN", ""),
             "forge_chatgpt_token": os.getenv("FORGE_CHATGPT_TOKEN", ""),
             "db_password": os.getenv("DB_PASSWORD", ""),
+            "tts_default_provider": os.getenv("TTS_DEFAULT_PROVIDER", "espeak_ng"),
+            "tts_default_voice": os.getenv("TTS_DEFAULT_VOICE", "en-us"),
+            "tts_kokoro_model_dir": os.getenv("TTS_KOKORO_MODEL_DIR", ""),
+            "tts_kokoro_repo_id": os.getenv("TTS_KOKORO_REPO_ID", "hexgrad/Kokoro-82M"),
+            "tts_kokoro_native_wpm": float(os.getenv("TTS_KOKORO_NATIVE_WPM", "165")),
+            "tts_kokoro_delegated": os.getenv("TTS_KOKORO_DELEGATED", "false").lower()
+            in {"1", "true", "yes", "on"},
+            "tts_chatterbox_model_dir": os.getenv("TTS_CHATTERBOX_MODEL_DIR", ""),
+            "tts_elevenlabs_enabled": os.getenv("TTS_ELEVENLABS_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+            "tts_elevenlabs_api_key": os.getenv("TTS_ELEVENLABS_API_KEY", ""),
+            "tts_elevenlabs_model": os.getenv("TTS_ELEVENLABS_MODEL", "eleven_multilingual_v2"),
+            "tts_elevenlabs_base_url": os.getenv("TTS_ELEVENLABS_BASE_URL", "https://api.elevenlabs.io"),
+            "tts_elevenlabs_region": os.getenv("TTS_ELEVENLABS_REGION", ""),
+            "tts_elevenlabs_consent_token": os.getenv("TTS_ELEVENLABS_CONSENT_TOKEN", ""),
+            "tts_elevenlabs_monthly_char_budget": int(os.getenv("TTS_ELEVENLABS_MONTHLY_CHAR_BUDGET", "10000")),
+            "tts_elevenlabs_consumed_chars": int(os.getenv("TTS_ELEVENLABS_CONSUMED_CHARS", "0")),
+            "tts_elevenlabs_timeout_seconds": float(os.getenv("TTS_ELEVENLABS_TIMEOUT_SECONDS", "60")),
         }
         settings = cls.model_validate(values)
         if settings.app_env == "production":
