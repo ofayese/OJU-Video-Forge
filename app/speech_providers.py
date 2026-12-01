@@ -155,7 +155,7 @@ class _PipelineCache:
 
     def get(self, model_dir: Path, repo_id: str, language_code: str):
         key = (str(model_dir), repo_id, language_code)
-        with self._lock_for(key):
+        with self._lock_for(key), self._guard:
             cached = self._entries.get(key)
             if cached is not None:
                 self._entries.move_to_end(key)
