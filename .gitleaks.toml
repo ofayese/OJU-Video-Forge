@@ -1,6 +1,5 @@
 [extend]
 useDefault = true
-
 [[allowlists]]
 description = "Allow the public Debian GPG key fingerprint embedded in archived Trivy image reports."
 paths = [
@@ -10,3 +9,21 @@ paths = [
 ]
 regexTarget = "match"
 regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
+
+# Deployment evidence records immutable image identities. Those values are
+# SHA-256 content hashes, not credentials, but the generic-api-key rule matches
+# any long hex run introduced by a key-like name (api_image, api_container_after,
+# worker_image). Exempted ONLY when the detected secret is itself a full SHA-256
+# digest, so an arbitrary high-entropy string in the same file is still reported.
+[[allowlists]]
+description = "Allow bare SHA-256 digests recorded as deployment image identities."
+regexTarget = "secret"
+regexes = ['''^(sha256:)?[0-9a-fA-F]{64}$''']
+
+# The acceptance harness sets a deliberately weak, class-scoped password to prove
+# that weak secrets are rejected. It is a literal placeholder, not a credential.
+[[allowlists]]
+description = "Allow the intentional weak-password fixture in the acceptance harness."
+paths = ['''(^|.*/)tests/test_acceptance_harness\.py$''']
+regexTarget = "secret"
+regexes = ['''^pw-secret-12345$''']

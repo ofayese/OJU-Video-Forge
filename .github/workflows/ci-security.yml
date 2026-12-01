@@ -84,12 +84,19 @@ jobs:
           go install github.com/anchore/syft/cmd/syft@v1.57.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Scan tracked source for secrets
-        run: gitleaks dir . --redact --no-banner
+        id: secrets
+        run: gitleaks dir . --redact --no-banner --config .gitleaks.toml
+      # Evidence production runs even when an earlier step failed, so that the
+      # narration gate always reports the true state of the scan rather than the
+      # absence of a file that was never attempted. `always()` here is evidence
+      # collection, not a bypass: the gate below is what decides pass/fail.
       - name: Generate CycloneDX dependency and license inventory
         id: sbom
+        if: ${{ always() }}
         run: syft dir:. --output cyclonedx-json=sbom.cdx.json
       - name: Build API and worker images for vulnerability assessment
         id: build-images
+        if: ${{ success() }}
         run: |
           docker build --pull --tag ovf-api:ci --file services/api/Dockerfile .
           docker build --pull --tag ovf-worker:ci --file services/worker/Dockerfile .
@@ -189,18 +196,43 @@ jobs:
       # The enforceable blocking gate for the narration image.
       - name: Enforce narration HIGH/CRITICAL policy
         id: narration-gate
-        if: ${{ always() && steps.build-images.outcome == 'success' }}
+        if: ${{ always() }}
         run: |
-          # Fail closed if the evidence this gate depends on is absent. A skipped
-          # scan must never look like a passing gate.
+          # Fail closed if the evidence this gate depends on is absent. The
+          # message names the upstream steps that actually failed, so a break
+          # in image building or secret scanning is not misreported as a
+          # missing-security-evidence defect.
+          missing=0
           for required in "$RUNNER_TEMP/ovf-narration.trivy.json" \
                           "$RUNNER_TEMP/narration-layers.json" \
                           "$RUNNER_TEMP/narration-controls.json"; do
             if [ ! -s "$required" ]; then
               echo "FAIL: required security evidence missing: $required" >&2
-              exit 1
+              missing=1
             fi
           done
+          if [ "$missing" -ne 0 ]; then
+            {
+              echo ""
+              echo "Upstream step outcomes (the vulnerability gate did not run):"
+              echo "  secret-scan  : ${{ steps.secrets.outcome }}"
+              echo "  build-images : ${{ steps.build-images.outcome }}"
+              echo "  scan         : ${{ steps.scan-narration.outcome }}"
+              echo "  identity     : ${{ steps.identity.outcome }}"
+              echo "  controls     : ${{ steps.controls.outcome }}"
+              echo ""
+              echo "Fix the failing step above. The gate is refusing to pass on"
+              echo "absent evidence, which is its designed behaviour."
+            } >&2
+            exit 1
+          fi
+          # Non-empty is not enough: a truncated or half-written report would
+          # otherwise be parsed as a clean scan.
+          if ! python -c "import json,sys; json.load(open(sys.argv[1]))" \
+               "$RUNNER_TEMP/ovf-narration.trivy.json"; then
+            echo "FAIL: narration scan report is not parseable JSON" >&2
+            exit 1
+          fi
           python scripts/validate_security_exceptions.py \
             --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
             --exceptions docs/reviews/security-exceptions.yaml \
@@ -216,6 +248,7 @@ jobs:
           aquasec/trivy:0.76.2
           image --format json --output /reports/ovf-docling.trivy.json
           --exit-code 1 --severity HIGH,CRITICAL ovf-docling:ci
+      # The evidence must survive the job even when a later step fails.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.sbom.outcome == 'success' }}
         with:

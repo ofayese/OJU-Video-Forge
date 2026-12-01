@@ -276,3 +276,56 @@ def test_medium_and_low_are_not_blocking(tmp_path):
         {"proposed": _active()["active"]})
     r = _run(s, m, lay, con)
     assert r.returncode == 0
+
+
+# ---------------------------------------------------------------------------
+# Evidence-production failures
+#
+# The CI gate refuses to pass on absent evidence. These pin the two failure
+# modes that produced the misleading "required security evidence missing"
+# message: a report that was never written, and one that was written but is
+# not a usable scan.
+# ---------------------------------------------------------------------------
+
+
+def test_empty_scan_file_blocks(tmp_path):
+    """A zero-byte report is absence, not a clean scan."""
+    s, m, lay, con = _write(tmp_path, _scan(_vuln()), _active())
+    s.write_bytes(b"")
+    r = _run(s, m, lay, con)
+    assert r.returncode == 1
+    assert "not valid JSON" in r.stderr
+
+
+def test_truncated_scan_report_blocks(tmp_path):
+    """A half-written report must not be read as a passing scan."""
+    s, m, lay, con = _write(tmp_path, _scan(_vuln()), _active())
+    body = json.dumps(_scan(_vuln()))
+    s.write_text(body[: len(body) // 2], encoding="utf-8")
+    r = _run(s, m, lay, con)
+    assert r.returncode == 1
+    assert "not valid JSON" in r.stderr
+
+
+def test_scanner_failure_scan_with_no_results_blocks(tmp_path):
+    """The shape Trivy emits when it scanned nothing usable."""
+    s, m, lay, con = _write(tmp_path, _scan(_vuln()), _active())
+    s.write_text(json.dumps({"SchemaVersion": 2}), encoding="utf-8")
+    r = _run(s, m, lay, con)
+    assert r.returncode == 1
+    assert "no Results section" in r.stderr
+
+
+def test_missing_layers_evidence_blocks(tmp_path):
+    """Layers are the content identity; without them the image is unbound."""
+    s, m, lay, con = _write(tmp_path, _scan(_vuln()), _active())
+    r = _run(s, m, tmp_path / "absent-layers.json", con)
+    assert r.returncode == 1
+    assert "layers file not found" in r.stderr
+
+
+def test_empty_layers_evidence_blocks(tmp_path):
+    s, m, lay, con = _write(tmp_path, _scan(_vuln()), _active(), layers=[])
+    r = _run(s, m, lay, con)
+    assert r.returncode == 1
+    assert "layers file is empty" in r.stderr
