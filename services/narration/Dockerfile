@@ -18,6 +18,17 @@ RUN apt-get update \
 COPY requirements.lock.txt requirements-narration.lock.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock.txt -r requirements-narration.lock.txt
 
+# Local neural text-to-speech (Kokoro-82M). CPU-only torch from the PyTorch CPU
+# index; the default PyPI wheel is the CUDA build and would add ~2.5 GB of
+# nvidia-* packages this worker never uses. The spaCy English pipeline is baked in
+# from a pinned release wheel with a fixed hash, because misaki downloads it at
+# import time when absent - impossible on a read-only, offline container.
+ARG SPACY_EN_WEB_SM_SHA256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+COPY requirements-narration-tts.lock.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements-narration-tts.lock.txt \
+ && pip install --no-cache-dir --only-binary=:all: \
+    "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=${SPACY_EN_WEB_SM_SHA256}"
+
 COPY app/ ./app/
 
 # Provenance: pass --build-arg OCI_REVISION=<commit> so the image records the
@@ -29,7 +40,8 @@ LABEL org.opencontainers.image.revision="$OCI_REVISION" \
       org.opencontainers.image.version="$OCI_VERSION"
 
 ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
-    OMP_NUM_THREADS=2 NARRATION_ASR_MODEL=/models/asr/faster-whisper-tiny
+    OMP_NUM_THREADS=2 NARRATION_ASR_MODEL=/models/asr/faster-whisper-tiny \
+    TTS_KOKORO_MODEL_DIR=/models/kokoro
 
 USER 10001:10001
 CMD ["python", "-m", "app.worker"]
