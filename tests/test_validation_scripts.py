@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
     ("acceptance", True, 0),
     ("integration", True, 1),
 ])
-def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, project, expect_narration):
+def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, expected):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(ROOT / "scripts" / "forge.sh", scripts / "forge.sh")
@@ -51,10 +51,13 @@ def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, 
         args.append("--narration")
     result = subprocess.run([*args, "config", "--quiet"], env=env, capture_output=True, text=True,
                             encoding="utf-8", errors="replace")
-    assert result.returncode == 0, result.stderr
-    assert ("compose.narration.yaml" in result.stdout) is expect_narration
-    lines = result.stdout.splitlines()
-    assert lines[1:3] == ["--project-name", project]
+    assert result.returncode == expected, result.stderr
+    if expected == 0:
+        assert ("compose.narration.yaml" in result.stdout) is narration
+        project = "oju-video-forge" if environment == "application" else f"oju-video-forge-{environment}"
+        assert result.stdout.splitlines()[1:3] == ["--project-name", project]
+    else:
+        assert "The narration overlay is supported only for application and acceptance." in result.stderr
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="Bash is required to exercise the lifecycle helper")

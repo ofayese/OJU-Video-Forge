@@ -1,5 +1,4 @@
 import importlib.util
-import struct
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("insp", r"scripts\inspect-qwen-gguf.py")

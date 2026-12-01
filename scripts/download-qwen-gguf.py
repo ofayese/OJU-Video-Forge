@@ -2,9 +2,7 @@
 # -*- coding: utf-8 -*-
 """Qwen2.5-7B-Instruct-Q4_K_M GGUF Acquisition Script."""
 
-import hashlib
 import os
-import sys
 from pathlib import Path
 
 try:
@@ -12,7 +10,7 @@ try:
 except ImportError:
     print("Installing requests...")
     os.system("pip install requests -q")
-    import requests
+    import requests  # noqa: F401 - verify the installation succeeded
 
 
 # Configuration

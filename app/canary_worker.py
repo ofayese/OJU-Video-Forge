@@ -47,6 +47,8 @@ from app import worker as production_worker
 from app.core import REDIS_URL, DispatchOutbox, Job, SessionLocal
 
 QUEUE_NAME = os.environ["OJU_CANARY_QUEUE"]
+if QUEUE_NAME != "canary-llamacpp":
+    raise SystemExit("OJU_CANARY_QUEUE must be canary-llamacpp")
 PROJECT_ID = os.environ["OJU_CANARY_PROJECT_ID"]
 AGENT_PROJECT_ID = os.environ.get("OJU_CANARY_AGENT_PROJECT_ID") or PROJECT_ID
 TELEMETRY_PROJECT_ID = os.environ.get("OJU_CANARY_TELEMETRY_PROJECT_ID") or PROJECT_ID
