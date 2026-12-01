@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
     ("acceptance", True, "oju-video-forge-acceptance", True),
 ])
 def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, project,
-                                               expect_narration):
+                                              expect_narration):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(ROOT / "scripts" / "forge.sh", scripts / "forge.sh")
