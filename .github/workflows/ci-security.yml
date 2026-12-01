@@ -78,6 +78,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # The gate imports PyYAML to parse the exception manifest. Without it the
+      # script exits 2 ("PyYAML is required"), which looks like a gate failure
+      # but is a missing dependency - the same class of misleading signal as the
+      # original missing-evidence error. Pinned and hashed so the gate runs for
+      # real and on a known version.
+      - name: Install narration gate dependencies
+        run: |
+          python -m pip install --disable-pip-version-check \
+            --require-hashes -r requirements-gate.lock.txt
       - name: Install pinned scanners
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
