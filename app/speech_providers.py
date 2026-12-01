@@ -156,16 +156,18 @@ class _PipelineCache:
     def get(self, model_dir: Path, repo_id: str, language_code: str):
         key = (str(model_dir), repo_id, language_code)
         with self._lock_for(key):
-            cached = self._entries.get(key)
-            if cached is not None:
-                self._entries.move_to_end(key)
-                return cached
+            with self._guard:
+                cached = self._entries.get(key)
+                if cached is not None:
+                    self._entries.move_to_end(key)
+                    return cached
             _model, pipeline = load_kokoro_pipeline(model_dir, repo_id, language_code)
-            self.initializations += 1
-            self._entries[key] = pipeline
-            self._entries.move_to_end(key)
-            while len(self._entries) > self._max_entries:
-                self._entries.popitem(last=False)
+            with self._guard:
+                self.initializations += 1
+                self._entries[key] = pipeline
+                self._entries.move_to_end(key)
+                while len(self._entries) > self._max_entries:
+                    self._entries.popitem(last=False)
             return pipeline
 
     def clear(self) -> None:
