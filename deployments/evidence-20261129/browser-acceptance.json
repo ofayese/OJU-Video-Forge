@@ -1,0 +1,142 @@
+{
+  "checks": {
+    "app_loaded": true,
+    "signed_in": false,
+    "deliverables_section_visible": true,
+    "approved_card_visible": true,
+    "video_element_uses_ticket_url": true,
+    "playback_observed": true,
+    "pause_observed": true,
+    "seek_observed": true,
+    "seek_media_used_range_request": false,
+    "preview_closed": true,
+    "mp4_download_sha256": "870cfcb4908aba91ee9cc3aec9066d1c0674eafa00fd076919dbeffe1f465a1c",
+    "mp4_download_verified": true,
+    "zip_download_verified": true
+  },
+  "failures": [
+    {
+      "area": "ui",
+      "detail": "login did not reach the signed-in shell"
+    }
+  ],
+  "media_requests": [
+    {
+      "url_has_ticket": true,
+      "range": "bytes=0-",
+      "authorization_present": false
+    }
+  ],
+  "media_responses": [
+    {
+      "status": 206,
+      "path": "http://127.0.0.1:5173/v1/projects/2f7db182-5237-40d9-b001-4009e97263e6/deliverables/0a23e9e8-7b51-4099-85a6-cf374d2f478c/preview/90ca7a3d-6eaa-41f8-a5ab-34d7b80d4d1f",
+      "content_range": "bytes 0-112947/112948",
+      "content_disposition": "inline; filename=\"video.mp4\"",
+      "content_type": "video/mp4",
+      "accept_ranges": "bytes"
+    }
+  ],
+  "downloads": {
+    "mp4": {
+      "path": "C:\\Users\\akoso\\AppData\\Local\\Temp\\oju-browser-yxFwWl\\browser-mp4.mp4",
+      "suggested_filename": "video.mp4",
+      "bytes": 112948,
+      "sha256": "870cfcb4908aba91ee9cc3aec9066d1c0674eafa00fd076919dbeffe1f465a1c"
+    },
+    "zip": {
+      "path": "C:\\Users\\akoso\\AppData\\Local\\Temp\\oju-browser-yxFwWl\\browser-zip.zip",
+      "suggested_filename": "oju-deliverable-2f7db182-0a23e9e8.zip",
+      "bytes": 113732,
+      "entries": [
+        {
+          "name": "video.mp4",
+          "crc": "964f1397"
+        },
+        {
+          "name": "manifest.json",
+          "crc": "ca91eed2"
+        }
+      ],
+      "names": [
+        "manifest.json",
+        "video.mp4"
+      ]
+    }
+  },
+  "browser_executable": "C:\\Users\\akoso\\AppData\\Local\\ms-playwright\\chromium-1248\\chrome-win64\\chrome.exe",
+  "card_text": "render_timeline_v1 output\n\nApproved deliverable\n\nrender_timeline_v1\nCreated\n2026-11-26 02:31:44 UTC\nDuration\n0:05\nResolution\n640 × 360\nSource\n—\nRender profile\n—\nSize\n110 KB\n\nApproved final deliverable\n\nPreview video\nDownload MP4\nDownload complete package (ZIP)\nView artifact details",
+  "playback": {
+    "ready_state": 4,
+    "duration_s": 5,
+    "video_width": 640,
+    "preload": "metadata",
+    "src_has_ticket": true,
+    "current_time_after_play_s": 0.5863,
+    "playback_observed": true,
+    "paused": true,
+    "paused_at_s": 0.587,
+    "seek_target_s": 3.75,
+    "seeked_time_s": 3.75,
+    "seeked_events": [
+      3.75
+    ],
+    "events": [
+      {
+        "name": "loadedmetadata",
+        "t": 0
+      },
+      {
+        "name": "canplay",
+        "t": 0
+      },
+      {
+        "name": "play",
+        "t": 0
+      },
+      {
+        "name": "playing",
+        "t": 0
+      },
+      {
+        "name": "timeupdate",
+        "t": 0.2244
+      },
+      {
+        "name": "timeupdate",
+        "t": 0.4908
+      },
+      {
+        "name": "timeupdate",
+        "t": 0.587
+      },
+      {
+        "name": "pause",
+        "t": 0.587
+      },
+      {
+        "name": "seeking",
+        "t": 3.75
+      },
+      {
+        "name": "timeupdate",
+        "t": 3.75
+      },
+      {
+        "name": "seeked",
+        "t": 3.75
+      },
+      {
+        "name": "canplay",
+        "t": 3.75
+      }
+    ],
+    "seek_within_tolerance": true,
+    "seek_observed": true,
+    "seek_media_responses": [],
+    "seek_used_206": false
+  },
+  "console": [],
+  "download_dir": "C:\\Users\\akoso\\AppData\\Local\\Temp\\oju-browser-yxFwWl",
+  "browser_acceptance": "FAIL"
+}

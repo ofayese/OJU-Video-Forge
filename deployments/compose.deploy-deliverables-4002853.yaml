@@ -7,9 +7,19 @@
 #
 # Prepared, NOT applied. Deployment requires explicit owner authorization; see
 # docs/operations/deliverables-deployment-runbook.md.
+#
+# PROVENANCE GATE FAILED 2026-11-29 - DO NOT DEPLOY THESE DIGESTS.
+# The api candidate below was built from the mixed working tree (driver:
+# app/narration.py=CF8F3A18..., app/narration_jobs.py=BF99EDE4...,
+# app/api.py=C683F0D7..., app/config.py=9558C3E8...), i.e. WITH the
+# uncommitted natural-TTS change (it imports app/speech_providers.py, which does
+# not exist in 4002853). It is byte-identical to worktree HEAD content, not to
+# commit 4002853. Only app/deliverables.py and the frontend are verified to
+# come from 4002853. Rebuild and re-pin before any deployment.
 
 services:
   api:
+    # BLOCKED: mixed-worktree build (contains natural-TTS). NOT 4002853.
     image: oju-video-forge-api@sha256:444b23d007dd4dc7878c409e13213e3f2b10787a0e231eb3135f5aeb6896d2a0
 
   frontend:

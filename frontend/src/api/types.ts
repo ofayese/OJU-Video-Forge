@@ -248,6 +248,55 @@ export interface NarrationSettings {
   narration_gain: number;
   render_annotations: boolean;
   render_profile: "source_passthrough" | "h264_aac";
+  // Engine selection. Defaults reproduce the previous espeak-ng behaviour, so a
+  // request without these fields is still valid; a neural voice is named here.
+  tts_provider?: string;
+  tts_voice?: string;
+  tts_expressiveness?: number | null;
+  intentional_silence?: boolean;
+}
+
+// Mirrors app/speech_providers.py. ``status`` is resolved on the server: an
+// "unavailable" provider is shown with its reason, never offered as selectable.
+export interface SpeechVoice {
+  id: string;
+  label: string;
+  accent: string;
+  gender: "female" | "male" | "unknown";
+  grade: string;
+  traits: string[];
+  presets: string[];
+}
+
+export interface SpeechProvider {
+  id: string;
+  label: string;
+  description: string;
+  kind: "local" | "hosted";
+  model: string;
+  model_revision: string;
+  license: string;
+  status: "ready" | "unavailable" | "disabled";
+  reason: string;
+  audio_sample_rate: number;
+  voices: SpeechVoice[];
+  supports_rate: boolean;
+  rate_range: number[];
+  supports_expressiveness: boolean;
+  expressiveness_label: string;
+  requires_consent_for_egress: boolean;
+  admission: "none" | "lease" | "gpu";
+}
+
+export interface SpeechCatalog {
+  schema_version: number;
+  providers: SpeechProvider[];
+  presets: Record<string, unknown>[];
+  default_provider: string;
+  default_voice: string;
+  legacy_provider: string;
+  warnings: string[];
+  catalog_sha256: string;
 }
 
 export interface NarrationOcrProvenance {

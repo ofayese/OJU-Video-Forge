@@ -57,3 +57,18 @@ config/workflows/*-api.json
 # (C:\ProgramData\OJU Video Forge\deployments\). Anything written here is scratch and may
 # contain credential-bearing container dumps, so it must never be committable.
 .tmp_deploy/
+
+# Local security-investigation scratch: scanner dumps, image tarballs, probe scripts.
+# Findings are preserved under docs/reviews/; the raw host material stays local.
+.tmp-sec/
+
+# Test-stub artifacts written to the repo root by the delivery tests.
+/delivered-video.mp4
+/delivered-narration.wav
+/delivered-package.zip
+
+# Binary media inside evidence bundles; the surrounding JSON/Markdown is the evidence.
+/deployments/evidence-*/delivered-video.mp4
+/deployments/evidence-*/delivered-package.zip
+/deployments/evidence-*/delivered-narration.wav
+/deployments/evidence-*/__pycache__/

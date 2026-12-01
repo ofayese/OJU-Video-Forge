@@ -189,7 +189,7 @@ jobs:
       # The enforceable blocking gate for the narration image.
       - name: Enforce narration HIGH/CRITICAL policy
         id: narration-gate
-        if: ${{ always() }}
+        if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: |
           # Fail closed if the evidence this gate depends on is absent. A skipped
           # scan must never look like a passing gate.

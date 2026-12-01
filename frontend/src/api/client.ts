@@ -16,6 +16,7 @@ import type {
   NarrationSegment,
   NarrationListing,
   NarrationSettings,
+  SpeechCatalog,
   TrainingProcedureStep,
   TrainingAgentStatus,
   DeliverableList,
@@ -298,6 +299,12 @@ export class ApiClient {
   async retryNarration(projectId: string, id: string, token: string): Promise<NarrationResult> {
     return this.request(`/v1/projects/${encodeURIComponent(projectId)}/narrations/${encodeURIComponent(id)}/retry`,
       { method: "POST" }, token);
+  }
+
+  // Resolved speech catalog. Only providers the server reports as "ready" may
+  // be selected; the UI never invents a voice the worker cannot speak.
+  async speechCatalog(token: string): Promise<SpeechCatalog> {
+    return this.request("/v1/speech/voices", {}, token);
   }
 
   async previewNarrationVoice(projectId: string, id: string, revision: number,
