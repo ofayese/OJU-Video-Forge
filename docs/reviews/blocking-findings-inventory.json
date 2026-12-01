@@ -1003,5 +1003,21 @@
       "proposed_owner": "runtime owner",
       "approval_status": "NOT_APPROVED"
     }
-  ]
+  ],
+  "removal_evidence": {
+    "measured": true,
+    "baseline_high": 61,
+    "packages_proven_removable": [
+      "login",
+      "libsmartcols1",
+      "liblastlog2-2",
+      "libx11-data",
+      "openssl-provider-legacy",
+      "ncurses-bin"
+    ],
+    "remaining_high_after_removal": 45,
+    "resolved_by_removal": 16,
+    "method": "Rebuilt image with those packages purged, then rescanned with the same Trivy version and DB. Worker verified functional: app.worker import, FFmpeg, eSpeak NG, soundfile, _ssl, curses.",
+    "not_remotely_sufficient": "45 HIGH remain; no supported trixie fix exists for any of them."
+  }
 }
