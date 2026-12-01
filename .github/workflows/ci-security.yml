@@ -235,6 +235,7 @@ jobs:
               echo ""
               echo "Upstream step outcomes (the vulnerability gate did not run):"
               echo "  secret-scan  : ${{ steps.secrets.outcome }}"
+              echo "  sbom         : ${{ steps.sbom.outcome }}"
               echo "  build-images : ${{ steps.build-images.outcome }}"
               echo "  scan         : ${{ steps.scan-narration.outcome }}"
               echo "  identity     : ${{ steps.identity.outcome }}"
