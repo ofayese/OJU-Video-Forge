@@ -20,6 +20,14 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock.txt -r requ
 
 COPY app/ ./app/
 
+# Provenance: pass --build-arg OCI_REVISION=<commit> so the image records the
+# source it was actually built from. The default keeps argument-free builds working.
+ARG OCI_REVISION=unknown
+ARG OCI_VERSION=0.1.0
+LABEL org.opencontainers.image.revision="$OCI_REVISION" \
+      org.opencontainers.image.source="https://github.com/OJU-Video-Forge/OJU-Video-Forge" \
+      org.opencontainers.image.version="$OCI_VERSION"
+
 ENV HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 \
     OMP_NUM_THREADS=2 NARRATION_ASR_MODEL=/models/asr/faster-whisper-tiny
 

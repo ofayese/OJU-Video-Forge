@@ -687,13 +687,7 @@ def execute(job_id: str):
                         raise JobCancelledError()
 
                 try:
-                    with narration_jobs.heavy_inference_context(
-                        f"narration:{job.spec.get('phase', 'unknown')}",
-                        check_narration,
-                        wait_seconds=5,
-                        ttl_seconds=3900,
-                    ):
-                        result = narration_jobs.execute(db, job, check_narration)
+                    result = narration_jobs.execute(db, job, check_narration)
                 except narration_jobs.InferenceCoordinationError as exc:
                     reason = str(exc)
                     if "lease_unavailable" in reason:

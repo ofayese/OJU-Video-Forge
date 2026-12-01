@@ -1,0 +1,131 @@
+# llama.cpp Service Overlay for OJU Video Forge
+# Use: docker compose --env-file <env> -f compose.yaml -f compose.dev.yaml -f compose.llamacpp.yaml config --quiet
+#
+# Optional training-text inference provider. Ollama remains the default; selecting
+# llama.cpp additionally requires TRAINING_TEXT_PROVIDER=llama_cpp *and*
+# LLAMA_CPP_ENABLED=true (see app/adapters.py). This overlay alone never changes the
+# live provider. Vision stays on the OJU Ollama service.
+#
+# The GGUF artifact is NOT downloaded here. The verified shards live in the
+# explicitly named Docker volume `oju-llama-cpp-models`, populated by
+# scripts/Provision-LlamaCppModels.ps1 and mounted read-only at /models.
+#
+# Canonical layout inside the volume:
+#   /models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+#   /models/qwen2.5-7B-Instruct-GGUF/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf
+#
+# Provisioning and runtime deliberately refer to the SAME explicitly named volume.
+# The `name:` key below is what keeps Compose from creating a project-prefixed
+# duplicate (e.g. oju-video-forge_llama-cpp-models).
+# See docs/operations/LLAMA-CPP-MODEL-PROVISIONING.md.
+
+services:
+  llama-cpp:
+    # Pinned to the amd64 child of the OCI index for :server-cuda. The previous pin
+    # (sha256:f46a7938...) does not exist on ghcr.io and could never be pulled.
+    image: ghcr.io/ggml-org/llama.cpp@sha256:ba7080b8221d35babe97e94b5adb3bbd3cca17d432aca5e3ba8d965e272c3f7c
+    profiles: [gpu]
+    # OJU hardening, matching x-common in compose.yaml.
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    read_only: true
+    pids_limit: 128
+    cpus: 4.0
+    # Docker Desktop's WSL2 VM exposes only ~4.8 GiB to the engine. The previous
+    # 8g limit exceeded that and could never be admitted. Sized for this VM;
+    # raise only after increasing the VM memory (out of scope here).
+    mem_limit: ${LLAMA_CPP_MEM_LIMIT:-3584m}
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    # No `ports:` - the server is reachable only on the internal inference networks.
+    expose:
+      - "8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: ["gpu"]
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "--model"
+      - "/models/qwen2.5-7B-Instruct-GGUF/${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
+      # Served model id. Without this llama.cpp advertises the model path/alias it
+      # derives itself, which is not the identity the OJU adapter validates against
+      # LLAMA_CPP_MODEL on /v1/models. The alias is a NAME only: it never replaces
+      # LLAMA_CPP_MODEL_DIGEST, which stays the first-shard artifact SHA-256.
+      - "--alias"
+      - "${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}"
+      - "--ctx-size"
+      - "${LLAMA_CPP_CONTEXT_LENGTH:-4096}"
+      - "--parallel"
+      - "1"
+      - "--n-gpu-layers"
+      - "${LLAMA_CPP_N_GPU_LAYERS:-30}"
+    environment:
+      # Provenance identity. LLAMA_CPP_MODEL_DIGEST must be the GGUF artifact SHA-256
+      # recorded in the acquisition manifest - never a model name or an endpoint hash.
+      - LLAMA_CPP_MODEL=${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
+      - LLAMA_CPP_MODEL_DIGEST=${LLAMA_CPP_MODEL_DIGEST:-}
+      # Vision is not enabled for llama.cpp until the model is qualified.
+    volumes:
+      # Read-only named volume. Populated once by the provisioning workflow; the
+      # container never writes to it. No host path is baked in, so the same overlay
+      # works on Windows/WSL2 and on a Linux Docker Engine host.
+      - type: volume
+        source: llama-cpp-models
+        target: /models
+        read_only: true
+    networks: [inference, agent-inference]
+    healthcheck:
+      # Readiness = the serving API answers on the internal port, not "the binary
+      # exists". The pinned image (sha256:ba7080b8...) is the Ubuntu-based cuda
+      # variant: its config blob is FROM docker.io/library/ubuntu:24.04 and inherits
+      # `curl` from the llama.cpp base image, so this probe does not need a shell.
+      # The previous probe (`/llama.cpp/llama-server --help`) was wrong twice: the
+      # image lays the binary out at `/app/llama-server`, and `--help` exits non-zero.
+      # `/health` returns 503 while the model is loading, so this signals real
+      # readiness rather than "the process exists".
+      test:
+        - "CMD"
+        - "curl"
+        - "--fail"
+        - "--silent"
+        - "--show-error"
+        - "--max-time"
+        - "4"
+        - "http://127.0.0.1:8080/health"
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      # Model load + CUDA init on a 4.7 GiB WSL2 VM is slow; do not flap while loading.
+      start_period: 180s
+    restart: unless-stopped
+    depends_on: []
+
+  # The API and worker must be able to reach llama-cpp on the private network. The
+  # service names and paths below are the values referenced by the factories.
+  api:
+    environment:
+      LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
+      LLAMA_CPP_URL: ${LLAMA_CPP_URL:-http://llama-cpp:8080}
+      LLAMA_CPP_MODEL: ${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
+      LLAMA_CPP_MODEL_DIGEST: ${LLAMA_CPP_MODEL_DIGEST:-}
+
+  render-worker:
+    environment:
+      LLAMA_CPP_ENABLED: ${LLAMA_CPP_ENABLED:-false}
+      LLAMA_CPP_URL: ${LLAMA_CPP_URL:-http://llama-cpp:8080}
+      LLAMA_CPP_MODEL: ${LLAMA_CPP_MODEL:-qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf}
+      LLAMA_CPP_MODEL_DIGEST: ${LLAMA_CPP_MODEL_DIGEST:-}
+
+volumes:
+  llama-cpp-models:
+    # Explicit name: the provisioning scripts address this exact volume, so a
+    # project-scoped prefix would silently split provisioning from runtime.
+    name: oju-llama-cpp-models
+
+# `inference` and `agent-inference` are declared in compose.yaml (both internal) and
+# must not be redefined here; only new networks belong in this overlay.

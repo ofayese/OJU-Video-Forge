@@ -23,7 +23,8 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from psycopg import AsyncConnection
 from pydantic import (
     BaseModel,
@@ -41,7 +42,9 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
+from . import deliverables as delivery
 from . import narration as narration_media
+from . import speech_providers
 from .adapters import training_text_status
 from .agents import (
     ALLOWED_TOOLS,
@@ -61,6 +64,7 @@ from .auth import (
     SESSION_LIFETIME,
     AccountInput,
     Actor,
+    get_current_actor,
     hash_password,
     hash_session_token,
     require_roles,
@@ -327,6 +331,17 @@ class NarrationOptionsInput(BaseModel):
     narration_gain: int = Field(default=100, strict=True, ge=0, le=150)
     render_annotations: bool = False
     render_profile: Literal["source_passthrough", "h264_aac"] = "source_passthrough"
+    # Engine selection. Defaults reproduce the previous espeak-ng behaviour, so
+    # client compatibility is unchanged. A neural voice must be named explicitly.
+    tts_provider: str = Field(default="espeak_ng", max_length=32)
+    tts_voice: str = Field(default="", max_length=64)
+    tts_model: str = Field(default="", max_length=128)
+    tts_model_revision: str = Field(default="", max_length=128)
+    tts_expressiveness: float | None = Field(default=None, ge=0.0, le=1.0)
+    tts_pronunciation: list[dict] = Field(default_factory=list, max_length=32)
+    # Declares that silent stretches are intentional (a screen demonstrated
+    # without commentary). Without it, large silence is a coverage defect.
+    intentional_silence: bool = False
 
 
 class ReviewResult(BaseModel):
@@ -480,6 +495,43 @@ def require_project_role(
     if role not in allowed_roles:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Insufficient project permissions")
     return project, role
+
+
+def dev_self_review_policy(db: Session, actor: Actor, project_id: str, narration) -> dict | None:
+    """Return the development self-review allowance for ``actor``, or None.
+
+    AGENTS.md S9 requires the reviewer to differ from the requester. A single
+    development environment may relax that for authorized project owners only:
+    the flag must be explicitly enabled, ``APP_ENV`` must be ``development``,
+    the project must be on the explicit allowlist, and the actor must be that
+    project's authenticated owner. Everything else about the review (membership,
+    narration/media identity, revision, evidence, audit) is unchanged - this only
+    decides whether acting as requester and reviewer in one person is permitted.
+    """
+    settings = get_settings()
+    if settings.app_env != "development" or not settings.dev_self_review_enabled:
+        return None
+    if project_id not in settings.dev_self_review_projects or actor.user_id is None:
+        return None
+    role = db.scalar(select(ProjectMembership.role).where(
+        ProjectMembership.project_id == project_id,
+        ProjectMembership.user_id == actor.user_id,
+    ))
+    if role != "owner":
+        return None
+    return {
+        "policy": "development_self_review",
+        "app_env": settings.app_env,
+        "project_id": project_id,
+        "actor_user_id": actor.user_id,
+        "requester_user_id": _narration_requester_user_id(db, narration),
+    }
+
+
+def _narration_requester_user_id(db: Session, narration) -> str | None:
+    """Record who requested the narration without mutating any existing row."""
+    job = db.get(Job, narration.job_id) if narration.job_id else None
+    return job.owner_principal_id if job is not None else None
 
 
 def _is_project_membership_conflict(exc: IntegrityError) -> bool:
@@ -1398,6 +1450,422 @@ def get_project_artifact(
     )
 
 
+@app.exception_handler(delivery.DeliveryError)
+async def _delivery_error_handler(request, exc: delivery.DeliveryError):
+    """Map a delivery failure to a stable code, never a host path or provider text.
+
+    Media-ticket failures must be 403, not 409: they are an authentication
+    substitute, and a 401 would make the SPA sign the user out for a merely
+    expired playback URL.
+    """
+    code = exc.code
+    if code.startswith("media_ticket"):
+        return JSONResponse({"detail": code}, status_code=403)
+    if code.startswith("deliverable"):
+        return JSONResponse({"detail": code}, status_code=404)
+    return JSONResponse({"detail": code}, status_code=409)
+
+
+# Delivery listing ceiling. Every operation row for a project is returned by
+# default; an explicit ``limit`` pages a project with a long history.
+_DELIVERY_DEFAULT_LIMIT = 100
+_DELIVERY_MAX_LIMIT = 500
+
+
+@app.get("/v1/projects/{project_id}/deliverables", operation_id="listProjectDeliverables")
+def list_project_deliverables(
+    project_id: str,
+    limit: int = _DELIVERY_DEFAULT_LIMIT,
+    offset: int = 0,
+    actor: Actor = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(db_session),
+):
+    """Finished outputs of a project, newest first.
+
+    Every narration/render job is listed, including processing and failed ones,
+    because the operator needs to see *why* something is not downloadable.
+    ``delivery_ready`` is true only for a human-approved artifact; quarantined
+    narrations are excluded entirely and appear only as a count.
+    """
+    project, role = _delivery_project(db, actor, project_id)
+    jobs = delivery.list_jobs(db, project.id)
+    visible: list[Job] = []
+    quarantined = 0
+    for job in jobs:
+        if delivery.is_quarantined(db, job):
+            quarantined += 1
+            continue
+        visible.append(job)
+    limit = max(1, min(int(limit), _DELIVERY_MAX_LIMIT))
+    offset = max(0, int(offset))
+    page = visible[offset:offset + limit]
+    rows = []
+    for job in page:
+        row = delivery.describe_job(db, job, ARTIFACT_ROOT)
+        can_review = role in delivery.REVIEW_ACCESS_ROLES
+        row["can_download"] = row["delivery_ready"] or (
+            row["review_accessible"] and can_review)
+        row["can_package"] = row["delivery_ready"]
+        row["review_access"] = (not row["delivery_ready"]) and row["review_accessible"]
+        rows.append(row)
+    return {
+        "project_id": project.id,
+        "role": role,
+        "deliverables": rows,
+        "total": len(visible),
+        "limit": limit,
+        "offset": offset,
+        "excluded_count": quarantined,
+    }
+
+
+def _delivery_project(db, actor, project_id):
+    """Resolve the caller's project role, or 404 so membership is not disclosed."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    role = None
+    if actor.user_id is not None:
+        role = db.scalar(select(ProjectMembership.role).where(
+            ProjectMembership.project_id == project_id,
+            ProjectMembership.user_id == actor.user_id,
+        ))
+    if role is None and actor.user_id is None and project.owner == actor.name:
+        role = "owner"
+    if role is None:
+        # Do not reveal that the project exists to a non-member.
+        raise HTTPException(404, "Project not found")
+    return project, role
+
+
+def _delivery_artifact(db, actor, project_id, job_id, artifact_id, allow_review, role):
+    """Resolve + authorize + integrity-check one artifact; audit the access."""
+    project, _caller_role = _delivery_project(db, actor, project_id)
+    try:
+        job, ref = delivery.resolve_artifact(db, project.id, job_id, artifact_id, ARTIFACT_ROOT)
+        artifacts = delivery.artifacts_for_job(db, job)
+        level = delivery.delivery_level(
+            job, artifacts, db,
+            allow_review=allow_review and role in delivery.REVIEW_ACCESS_ROLES,
+        )
+        delivery.verify_digest(ref)
+    except delivery.DeliveryError as exc:
+        code = exc.code
+        if code == "deliverable_integrity_failed":
+            raise HTTPException(409, "Artifact integrity check failed") from None
+        if code == "delivery_not_approved":
+            raise HTTPException(403, "This output is not approved for delivery") from None
+        raise HTTPException(404, "Artifact not found") from None
+    db.add(Audit(job_id=job.id, actor=actor.name, action=f"deliverable_download:{level}"))
+    db.commit()
+    return job, ref, level
+
+
+def _ticket_actor(db, ticket: str) -> Actor:
+    """Re-authenticate a playback ticket as the session that requested it.
+
+    The ticket carries no authority of its own beyond "this session may read
+    this artifact": the underlying session must still exist, be unrevoked and
+    unexpired, and belong to an enabled user. Binding the ticket to the exact
+    URL target is proven separately by ``verify_media_ticket`` on the route.
+    """
+    claims = delivery.decode_media_ticket(ticket, root=ARTIFACT_ROOT)
+    session = db.get(AuthSession, claims.session_id) if claims.session_id else None
+    if session is None:
+        raise delivery.DeliveryError("media_ticket_invalid")
+    expires_at = session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    user = db.get(User, session.user_id)
+    if (session.revoked_at is not None or expires_at <= datetime.now(UTC)
+            or user is None or user.disabled):
+        raise delivery.DeliveryError("media_ticket_invalid")
+    return Actor(
+        name=user.username,
+        roles=["viewer", "administrator"] if user.administrator else ["viewer"],
+        provider="local",
+        user_id=user.id,
+        session_id=session.id,
+    )
+
+
+def _playback_actor(request: Request, project_id: str, job_id: str, artifact_id: str,
+                    actor: Actor, db: Session) -> tuple[Actor, str]:
+    """Bind a playback ticket (if any) to the exact URL target it was minted for."""
+    ticket = request.query_params.get("ticket", "")
+    if not ticket:
+        return actor, "session"
+    claims = delivery.verify_media_ticket(
+        ticket, project_id=project_id, job_id=job_id, artifact_id=artifact_id,
+        root=ARTIFACT_ROOT)
+    if actor.session_id is not None and actor.session_id != claims.session_id:
+        raise delivery.DeliveryError("media_ticket_mismatch")
+    return actor, "ticket"
+
+
+def _media_response_headers(ref: delivery.ArtifactRef, *, inline: bool,
+                            ticket: str | None = None) -> dict[str, str]:
+    headers = {
+        "Content-Disposition": (delivery.inline_disposition(ref.filename) if inline
+                                else delivery.content_disposition(ref.filename)),
+        "X-Content-SHA256": ref.sha256,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if ticket:
+        # The preview URL is a short-lived capability; the page origin may read
+        # the bytes but no other origin is granted, and no script inherits it.
+        headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return headers
+
+
+def _stream_artifact(ref: delivery.ArtifactRef, request: Request, *, inline: bool = False,
+                     ticket: str | None = None):
+    try:
+        window = delivery.parse_range(request.headers.get("range"), ref.size_bytes)
+    except delivery.DeliveryError:
+        raise HTTPException(416, "Requested range not satisfiable",
+                            headers={"Content-Range": f"bytes */{ref.size_bytes}"}) from None
+    headers = _media_response_headers(ref, inline=inline, ticket=ticket)
+    if window is None:
+        headers["Content-Length"] = str(ref.size_bytes)
+        return StreamingResponse(
+            delivery.iter_bytes(ref.path, 0, ref.size_bytes),
+            media_type=ref.media_type, headers=headers,
+        )
+    start, end = window
+    headers["Content-Range"] = f"bytes {start}-{end}/{ref.size_bytes}"
+    headers["Content-Length"] = str(end - start + 1)
+    return StreamingResponse(
+        delivery.iter_bytes(ref.path, start, end - start + 1),
+        status_code=206, media_type=ref.media_type, headers=headers,
+    )
+
+
+@app.post("/v1/projects/{project_id}/deliverables/{job_id}/access-ticket/{artifact_id}",
+          operation_id="createDeliverableAccessTicket")
+def create_deliverable_access_ticket(
+    project_id: str, job_id: str, artifact_id: str,
+    ttl_seconds: int = 600,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Mint a short-lived playback ticket for one video artifact.
+
+    A ``<video src>`` request cannot carry an Authorization header, and the
+    session bearer must never appear in a URL. The SPA calls this route (with
+    its bearer), then points the element at ``.../preview/{artifact}?ticket=...``.
+    The ticket is HMAC-signed, expires in minutes, names this exact artifact, and
+    stops working as soon as the underlying session is revoked or expires.
+    """
+    project, role = _delivery_project(db, actor, project_id)
+    job, ref, level = _delivery_artifact(
+        db, actor, project.id, job_id, artifact_id, True, role)
+    if ref.media_type not in delivery.PREVIEW_MEDIA_TYPES:
+        raise HTTPException(415, "Only video artifacts can be previewed inline")
+    issued = delivery.issue_media_ticket(
+        project_id=project.id, job_id=job.id, artifact_id=ref.id,
+        session_id=actor.session_id, ttl_seconds=ttl_seconds, root=ARTIFACT_ROOT)
+    return {
+        **issued,
+        "url": f"/v1/projects/{project.id}/deliverables/{job.id}/preview/{ref.id}",
+        "artifact_id": ref.id,
+        "sha256": ref.sha256,
+        "media_type": ref.media_type,
+        "access": level,
+    }
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/artifacts/{artifact_id}",
+         operation_id="downloadDeliverableArtifact")
+def download_deliverable_artifact(
+    project_id: str, job_id: str, artifact_id: str, request: Request,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Authorized byte-identical download of one deliverable artifact.
+
+    Authorization is the bearer session plus project membership. The artifact is
+    resolved through the existing registry and must belong to *both* the given
+    job and project; the returned bytes are verified against the registered
+    SHA-256 before any of them are sent. Range requests stream the requested
+    window; the whole file is never read into memory.
+    """
+    _project, role = _delivery_project(db, actor, project_id)
+    _job, ref, _level = _delivery_artifact(
+        db, actor, project_id, job_id, artifact_id, True, role)
+    return _stream_artifact(ref, request)
+
+
+def _optional_bearer(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        HTTPBearer(auto_error=False)),
+) -> HTTPAuthorizationCredentials | None:
+    """Pass the bearer through untouched; its absence must not raise here."""
+    return credentials
+
+
+def _optional_actor_or_ticket(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
+    db: Session = Depends(db_session),
+) -> Actor:
+    """The caller of a preview route: a real bearer session, or a ticket.
+
+    A native ``<video>`` element cannot send an Authorization header, so the
+    route also accepts a signed, artifact-scoped ``ticket`` query parameter. The
+    ticket is re-authenticated here (its originating session must still be live)
+    and then checked for project membership exactly like a bearer caller, so both
+    paths converge before any artifact is resolved. A bearer that is sent but
+    invalid is a 401, never a silent downgrade to ticket mode.
+
+    The bearer is read through ``HTTPBearer(auto_error=False)`` rather than the
+    shared actor dependency on purpose: that dependency rejects a request with no
+    header, which is exactly what a ``<video>`` element sends. A present ticket
+    is validated *first*, so an expired or forged playback URL can never be
+    rescued by an otherwise valid session.
+    """
+    ticket = request.query_params.get("ticket", "")
+    if ticket:
+        return _ticket_actor(db, ticket)
+    if credentials is not None:
+        return get_current_actor(credentials, db)
+    raise HTTPException(401, "Not authenticated")
+
+
+def _playback_actor(request: Request, project_id: str, job_id: str, artifact_id: str,
+                    actor: Actor, db: Session) -> tuple[Actor, str]:
+    """Bind a playback ticket (if any) to the exact URL target it was minted for."""
+    ticket = request.query_params.get("ticket", "")
+    if not ticket:
+        return actor, "session"
+    claims = delivery.verify_media_ticket(
+        ticket, project_id=project_id, job_id=job_id, artifact_id=artifact_id,
+        root=ARTIFACT_ROOT)
+    if actor.session_id is not None and actor.session_id != claims.session_id:
+        raise delivery.DeliveryError("media_ticket_mismatch")
+    return actor, "ticket"
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/preview/{artifact_id}",
+         operation_id="previewDeliverableVideo")
+def preview_deliverable_video(
+    project_id: str, job_id: str, artifact_id: str, request: Request,
+    actor: Actor = Depends(_optional_actor_or_ticket),
+    db: Session = Depends(db_session),
+):
+    """Inline playback of a completed video, honoring HTTP Range for seeking.
+
+    Accepts either the bearer session or a signed ``ticket`` query parameter
+    minted by ``access-ticket``. Same authorization and integrity rules as the
+    download route; only the disposition and the MIME whitelist differ.
+    """
+    if not set(READ_ROLES).intersection(actor.roles):
+        raise HTTPException(403, "Insufficient permissions")
+    project, role = _delivery_project(db, actor, project_id)
+    _job, ref, _level = _delivery_artifact(
+        db, actor, project.id, job_id, artifact_id, True, role)
+    if ref.media_type not in delivery.PREVIEW_MEDIA_TYPES:
+        wanted = request.query_params.get("kind") or delivery.artifact_kind(
+            ref.filename, ref.media_type)
+        if wanted != "subtitles":
+            raise HTTPException(415, "Only videos, and captions for a video preview, "
+                                     "can be served inline")
+        return _inline_text(ref)
+    # ``verify_media_ticket`` runs a second time here (the dependency already did)
+    # to bind the ticket to this exact URL target, not merely to a session.
+    _actor, _method = _playback_actor(
+        request, project_id, job_id, artifact_id, actor, db)
+    return _stream_artifact(ref, request, inline=True,
+                            ticket=request.query_params.get("ticket", ""))
+
+
+def _inline_text(ref: delivery.ArtifactRef):
+    """Serve a small caption file inline for the ``<track>`` element.
+
+    Rendered as text, never as a download, and only for caption types; the
+    body is bounded so a mislabelled artifact cannot stream arbitrary data.
+    """
+    if ref.size_bytes > 2 * 1024 * 1024:
+        raise HTTPException(413, "Caption file is too large to preview")
+    body = ref.path.read_bytes()
+    if hashlib.sha256(body).hexdigest() != ref.sha256 or len(body) != ref.size_bytes:
+        raise HTTPException(409, "Artifact integrity check failed")
+    return Response(
+        body,
+        media_type="text/vtt" if ref.media_type == "text/vtt" else "text/plain",
+        headers={
+            "Content-Disposition": delivery.inline_disposition(ref.filename),
+            "X-Content-SHA256": ref.sha256,
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
+
+
+@app.get("/v1/projects/{project_id}/deliverables/{job_id}/package",
+         operation_id="downloadDeliverablePackage")
+def download_deliverable_package(
+    project_id: str, job_id: str,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """ZIP of the whole approved output: video, audio, captions, provenance.
+
+    Only approved outputs are packaged - a pending review is not a product. The
+    archive is written to a temporary file and streamed, so no package copy is
+    kept on the artifact volume. Duplicate filenames are disambiguated and
+    manifest.json records every entry's SHA-256.
+    """
+    project, _role = _delivery_project(db, actor, project_id)
+    job = db.get(Job, job_id)
+    if job is None or job.project_id != project.id:
+        raise HTTPException(404, "Deliverable not found")
+    artifacts = delivery.artifacts_for_job(db, job)
+    try:
+        level = delivery.delivery_level(job, artifacts, db, allow_review=False)
+    except delivery.DeliveryError:
+        raise HTTPException(409, "Only an approved output can be packaged") from None
+    handle = tempfile.NamedTemporaryFile(prefix="oju-package-", suffix=".zip", delete=False)
+    handle.close()
+    temporary = Path(handle.name)
+    try:
+        try:
+            manifest = delivery.write_package(db, job, temporary, ARTIFACT_ROOT)
+        except delivery.DeliveryError as exc:
+            code = exc.code
+            if code == "package_too_large":
+                raise HTTPException(413, "Package exceeds the delivery size limit") from None
+            if code == "deliverable_integrity_failed":
+                raise HTTPException(409, "Artifact integrity check failed") from None
+            raise HTTPException(404, "Deliverable artifacts are unavailable") from None
+        db.add(Audit(job_id=job.id, actor=actor.name, action=f"deliverable_package:{level}"))
+        db.commit()
+        size = temporary.stat().st_size
+        headers = {
+            "Content-Disposition": delivery.content_disposition(delivery.package_filename(db, job)),
+            "Content-Length": str(size),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Manifest-SHA256": hashlib.sha256(
+                json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
+        }
+        return StreamingResponse(
+            _package_stream(temporary), media_type="application/zip", headers=headers,
+        )
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _package_stream(path: Path):
+    """Stream the finished ZIP, then delete it - success or client disconnect."""
+    try:
+        yield from delivery.iter_bytes(path, 0, path.stat().st_size)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 @app.post("/v1/jobs", response_model=JobResult, status_code=202, operation_id="submitVideoJob")
 def create_job(
     payload: CreateJob,
@@ -1857,10 +2325,70 @@ def _narration_result(db, row):
         "revision": row.revision, "approved_revision": row.approved_revision,
         "script": revision.script if revision else [], "analysis": row.analysis,
         "options": row.options,
+        "timing": _narration_timing(db, row, revision),
         "artifacts": [{"id": item.id, "job_id": item.job_id, "filename": item.filename,
                        "media_type": item.media_type, "sha256": item.sha256,
                        "size_bytes": item.size_bytes,
                        "script_revision": spec.get("revision", 0)} for item, spec in artifacts],
+    }
+
+
+def _narration_timing(db, row, revision) -> dict | None:
+    """Predicted vs measured narration duration, so a mismatch is visible early.
+
+    ``predicted`` is the script's own words-per-minute estimate (what the author
+    drew). ``measured`` comes from the last synthesis and is the only value that
+    describes real audio. The difference is what the operator must reconcile
+    before approving a render.
+    """
+    script = revision.script if revision else []
+    if not script:
+        return None
+    rate = int((row.options or {}).get("rate") or 160)
+    predicted_ms = sum(int(item.get("estimated_ms") or 0) for item in script)
+    if predicted_ms <= 0:
+        predicted_ms = int(round(sum(
+            narration_media.speech_seconds(item.get("text") or "", rate)
+            for item in script) * 1000))
+    duration = (row.analysis or {}).get("media", {}).get("format", {}).get("duration")
+    return {
+        "predicted_seconds": round(predicted_ms / 1000, 3),
+        "timeline_seconds": round(float(duration), 3) if duration else None,
+        "measured": _measured_timing(db, row),
+    }
+
+
+def _measured_timing(db, row) -> dict | None:
+    """Coverage recorded by the most recent completed render of this narration.
+
+    Read from the job's ``provenance.json`` (the render's own record), never from
+    the in-process synthesis cache, and never assumed when it is absent.
+    """
+    artifact = db.execute(
+        select(WorkflowArtifact).join(Job, WorkflowArtifact.job_id == Job.id).where(
+            WorkflowArtifact.project_id == row.project_id,
+            WorkflowArtifact.filename == "provenance.json",
+            Job.spec["narration_id"].as_string() == row.id,
+        ).order_by(WorkflowArtifact.created_at.desc())
+    ).scalars().first()
+    if artifact is None:
+        return None
+    try:
+        path = private_file(ARTIFACT_ROOT, artifact.relative_path)
+        if path.stat().st_size != artifact.size_bytes or path.stat().st_size > 262144:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError, OSError):
+        return None
+    tts = data.get("tts") if isinstance(data, dict) else None
+    if not isinstance(tts, dict):
+        return None
+    return {
+        "provider": tts.get("provider"),
+        "voice": tts.get("voice"),
+        "audio_duration_seconds": tts.get("audio_duration_seconds"),
+        "timeline_seconds": tts.get("timeline_seconds"),
+        "coverage": tts.get("coverage"),
     }
 
 
@@ -2190,6 +2718,13 @@ def approve_narration(
         NarrationRevision.narration_id == row.id, NarrationRevision.revision == row.revision))
     if not revision or not any(item["text"].strip() for item in revision.script):
         raise HTTPException(422, "Author at least one narration segment before approval")
+    self_review = None
+    if revision.editor_id == actor.user_id:
+        # The requester is also the editor of this revision: AGENTS.md S9 requires
+        # a different reviewer unless the explicit development policy allows it.
+        self_review = dev_self_review_policy(db, actor, project_id, row)
+        if self_review is None:
+            raise HTTPException(403, "The reviewer must differ from the requester")
     if payload.decision == "approved":
         if row.options.get("workflow") == "silent_training":
             module = row.analysis.get("training_module")
@@ -2238,7 +2773,22 @@ def approve_narration(
     else:
         row.approved_revision = None
         row.stage = "script_rejected"
-    db.add(Audit(job_id=row.job_id, actor=actor.name, action=f"script_{payload.decision}:{row.revision}"))
+    action = f"script_{payload.decision}:{row.revision}"
+    if self_review is not None:
+        action = f"{action}:development_self_review"
+        row.analysis = {
+            **row.analysis,
+            "review_provenance": [
+                *row.analysis.get("review_provenance", []),
+                {
+                    **self_review,
+                    "revision": row.revision,
+                    "decision": payload.decision,
+                    "at": datetime.now(UTC).isoformat(),
+                },
+            ],
+        }
+    db.add(Audit(job_id=row.job_id, actor=actor.name, action=action))
     db.commit()
     return _narration_result(db, row)
 
@@ -2277,12 +2827,98 @@ def preview_narration_voice(
     if row.stage not in {"awaiting_script_approval", "script_approved"} or row.revision != payload.expected_revision:
         raise HTTPException(409, "Voice preview requires a current draft")
     return_stage = row.stage
-    row.options = {**row.options, "voice": payload.voice, "rate": payload.rate}
+    row.options = {**row.options, **_speech_option_patch(payload)}
     job = _new_narration_job(db, actor, row, "voice_preview")
     job.spec = {**job.spec, "return_stage": return_stage}
     db.commit()
     dispatch_outbox(job.id)
     return _narration_result(db, row)
+
+
+def _speech_option_patch(payload: "NarrationOptionsInput") -> dict:
+    """Persist exactly the speech controls the selection implies.
+
+    Validated against the *resolved* catalog here, before any job is created, so
+    an unavailable provider or unknown voice is a 422 rather than a worker
+    failure. Unsupported controls are dropped rather than stored, matching the
+    provider contract (``build_request``) used at render time.
+    """
+    provider = payload.tts_provider
+    voice = payload.voice if provider == "espeak_ng" else payload.tts_voice
+    snapshot = speech_providers.catalog()
+    try:
+        definition = speech_providers.resolve_selection(snapshot, provider, voice)
+        speech_providers.build_request(
+            definition, voice, "selection validated", rate=payload.rate,
+            language="en", expressiveness=payload.tts_expressiveness,
+            pronunciation=[speech_providers.PronunciationEdit(**item)
+                           for item in payload.tts_pronunciation],
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc) or "invalid_speech_selection") from exc
+    patch = {
+        "tts_provider": provider,
+        "tts_model": definition.model,
+        "tts_model_revision": definition.model_revision,
+        "tts_voice": voice,
+        "tts_expressiveness": (payload.tts_expressiveness
+                               if definition.supports_expressiveness else None),
+        "tts_pronunciation": list(payload.tts_pronunciation),
+        "rate": payload.rate,
+        "intentional_silence": payload.intentional_silence,
+    }
+    if provider == "espeak_ng":
+        patch["voice"] = voice
+    return patch
+
+
+@app.get("/v1/speech/voices", operation_id="listSpeechVoices")
+def list_speech_voices(
+    actor: Actor = Depends(require_roles(*READ_ROLES)),
+):
+    """Resolved voice catalog: only controls a provider actually supports.
+
+    This is read-only and performs no network access. A provider that is
+    configured but not installed is reported as ``unavailable`` with a reason
+    code instead of being hidden, so the operator knows what to provision.
+    """
+    snapshot = speech_providers.catalog()
+    result = snapshot.model_dump()
+    result["catalog_sha256"] = speech_providers.catalog_digest(snapshot)
+    return result
+
+
+@app.get("/v1/speech/config", operation_id="getSpeechConfiguration")
+def get_speech_configuration(
+    actor: Actor = Depends(require_roles("administrator")),
+):
+    """Redacted speech configuration for an administrator (presence, not values)."""
+    return speech_providers.redacted_config(speech_providers.config_from_settings())
+
+
+@app.get("/v1/projects/{project_id}/narrations/{narration_id}/provenance")
+def get_narration_provenance(
+    project_id: str, narration_id: str,
+    actor: Actor = Depends(require_roles(*READ_ROLES)), db: Session = Depends(db_session),
+):
+    """Generation provenance of the most recent narration render."""
+    row = _narration_row(db, actor, project_id, narration_id)
+    artifact = db.execute(
+        select(WorkflowArtifact).join(Job, WorkflowArtifact.job_id == Job.id).where(
+            WorkflowArtifact.project_id == row.project_id,
+            WorkflowArtifact.filename == "provenance.json",
+            Job.spec["narration_id"].as_string() == row.id,
+        ).order_by(WorkflowArtifact.created_at.desc())
+    ).scalars().first()
+    if artifact is None:
+        raise HTTPException(404, "No narration provenance recorded yet")
+    try:
+        path = private_file(ARTIFACT_ROOT, artifact.relative_path)
+        if path.stat().st_size != artifact.size_bytes or path.stat().st_size > 262144:
+            raise ValueError("provenance_size_mismatch")
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError) as exc:
+        raise HTTPException(409, "Narration provenance is unavailable") from exc
 
 
 @app.post("/v1/projects/{project_id}/narrations/{narration_id}/retry", status_code=202)

@@ -1,0 +1,184 @@
+{
+  "total_findings": 61,
+  "summary": {
+    "A": {
+      "count": 1,
+      "unique_cves": 1,
+      "description": "No upstream fix exists in any release. An exception is the only option; there is nothing to remediate to.",
+      "by_source": {
+        "libsndfile": {
+          "findings": 1,
+          "cves": [
+            "CVE-2026-37555"
+          ],
+          "components": [
+            "libsndfile1"
+          ],
+          "installed_versions": [
+            "1.2.2-2+deb13u1"
+          ],
+          "point_release_planned": false
+        }
+      }
+    },
+    "B": {
+      "count": 60,
+      "unique_cves": 18,
+      "description": "An upstream fix exists, but there is no supported fix for trixie (no trixie-security update, no point release available, no backport). A narrowly scoped, time-boxed exception is the only way to ship before the point release.",
+      "by_source": {
+        "acl": {
+          "findings": 1,
+          "cves": [
+            "CVE-2026-54369"
+          ],
+          "components": [
+            "libacl1"
+          ],
+          "installed_versions": [
+            "2.3.2-2+b1"
+          ],
+          "point_release_planned": true
+        },
+        "expat": {
+          "findings": 4,
+          "cves": [
+            "CVE-2026-113351",
+            "CVE-2026-115506",
+            "CVE-2026-117610",
+            "CVE-2026-118370"
+          ],
+          "components": [
+            "libexpat1"
+          ],
+          "installed_versions": [
+            "2.9.0-1~deb13u1"
+          ],
+          "point_release_planned": true
+        },
+        "libx11": {
+          "findings": 3,
+          "cves": [
+            "CVE-2026-88806"
+          ],
+          "components": [
+            "libx11-6",
+            "libx11-data",
+            "libx11-xcb1"
+          ],
+          "installed_versions": [
+            "2:1.8.12-1"
+          ],
+          "point_release_planned": false
+        },
+        "ncurses": {
+          "findings": 4,
+          "cves": [
+            "CVE-2025-69720"
+          ],
+          "components": [
+            "libncursesw6",
+            "libtinfo6",
+            "ncurses-base",
+            "ncurses-bin"
+          ],
+          "installed_versions": [
+            "6.5+20250216-2"
+          ],
+          "point_release_planned": false
+        },
+        "openssl": {
+          "findings": 6,
+          "cves": [
+            "CVE-2026-107494",
+            "CVE-2026-124709"
+          ],
+          "components": [
+            "libssl3t64",
+            "openssl",
+            "openssl-provider-legacy"
+          ],
+          "installed_versions": [
+            "3.5.9-1~deb13u1"
+          ],
+          "point_release_planned": true
+        },
+        "perl": {
+          "findings": 1,
+          "cves": [
+            "CVE-2026-9538"
+          ],
+          "components": [
+            "perl-base"
+          ],
+          "installed_versions": [
+            "5.40.1-6+deb13u1"
+          ],
+          "point_release_planned": true
+        },
+        "sqlite": {
+          "findings": 3,
+          "cves": [
+            "CVE-2026-119373",
+            "CVE-2026-119374",
+            "CVE-2026-119379"
+          ],
+          "components": [
+            "libsqlite3-0"
+          ],
+          "installed_versions": [
+            "3.46.1-7+deb13u2"
+          ],
+          "point_release_planned": false
+        },
+        "systemd": {
+          "findings": 2,
+          "cves": [
+            "CVE-2026-16742"
+          ],
+          "components": [
+            "libsystemd0",
+            "libudev1"
+          ],
+          "installed_versions": [
+            "257.13-1~deb13u1"
+          ],
+          "point_release_planned": false
+        },
+        "util-linux": {
+          "findings": 36,
+          "cves": [
+            "CVE-2026-76642",
+            "CVE-2026-78408",
+            "CVE-2026-78409",
+            "CVE-2026-78410"
+          ],
+          "components": [
+            "bsdutils",
+            "libblkid1",
+            "liblastlog2-2",
+            "libmount1",
+            "libsmartcols1",
+            "libuuid1",
+            "login",
+            "mount",
+            "util-linux"
+          ],
+          "installed_versions": [
+            "1:2.41.5-0+deb13u1",
+            "1:4.16.0-2+really2.41.5-0+deb13u1",
+            "2.41.5-0+deb13u1"
+          ],
+          "point_release_planned": false
+        }
+      }
+    },
+    "C": {
+      "count": 0,
+      "unique_cves": 0,
+      "description": "A supported fix is available for trixie right now. Must be remediated; no exception should be granted.",
+      "by_source": {}
+    }
+  },
+  "owner_approved": false,
+  "note": "No exception is approved for any category. Category C must be remediated; categories A/B require explicit owner approval."
+}

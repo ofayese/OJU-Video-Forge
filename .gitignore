@@ -42,8 +42,18 @@ artifacts/
 media/
 uploads/
 models/
+# The model manifest under config/ is repository configuration, not model weights.
+# Without this negation the `models/` rule above would silently drop it.
+!config/models/
+!config/models/*.yaml
 comfy-input/
 comfy-output/
 config/workflows/*-api.json
 # Commit only the approved pinned Wan API workflow; keep other API workflows local.
 !config/workflows/wan22-t2v-api.json
+# Local qualification virtual environment
+.venv-qual/
+# Ad hoc deployment staging. Canonical deployment staging lives OUTSIDE the repository
+# (C:\ProgramData\OJU Video Forge\deployments\). Anything written here is scratch and may
+# contain credential-bearing container dumps, so it must never be committable.
+.tmp_deploy/

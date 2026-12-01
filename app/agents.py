@@ -24,6 +24,8 @@ from .training import (
     TrainingOutlineChapter,
     TrainingOutlineMetadata,
     assemble_training_draft,
+    validate_activity_plan,
+    validate_outline_metadata,
     validate_training_observations,
 )
 
@@ -535,9 +537,6 @@ class LocalOllamaAdapter:
 
         stages: list[dict] = []
         step_ids = [step["id"] for step in approved_steps]
-        chapter_title_overrides = {
-            step["id"]: step["description"] for step in approved_steps
-        }
 
         def run_stage_with_retry(
             stage_name: str,
@@ -702,9 +701,7 @@ class LocalOllamaAdapter:
             outline_content,
             TrainingOutlineMetadata,
             768,
-            lambda output: _validate_outline_metadata(
-                output, step_ids, chapter_title_overrides
-            ),
+            lambda output: validate_outline_metadata(output, approved_steps),
             max_retries=2,
         )
 
@@ -987,32 +984,4 @@ def _validate_narration_batch(
 def _validate_activities(
     output: LearningActivityPlan, approved_step_ids: set[str]
 ) -> None:
-    for selected in (
-        output.exercises,
-        output.validation_checkpoints,
-        output.troubleshooting,
-        output.assessment,
-    ):
-        if not set(selected).issubset(approved_step_ids) or len(set(selected)) != len(
-            selected
-        ):
-            raise ValueError("activity_selection_mismatch")
-
-
-def _validate_outline_metadata(
-    output: TrainingOutlineMetadata,
-    expected_step_ids: list[str],
-    chapter_title_overrides: dict[str, str],
-) -> None:
-    """Validate outline metadata: learning objectives cite approved steps,
-    chapter titles cover every approved step exactly once."""
-    for item in output.learning_objectives:
-        if not item.step_ids or not set(item.step_ids).issubset(set(expected_step_ids)):
-            raise ValueError("outline_objectives_require_approved_steps")
-    title_step_ids = [item.step_id for item in output.chapter_titles]
-    if title_step_ids != expected_step_ids:
-        raise ValueError("outline_chapter_titles_must_cover_approved_steps")
-    if len({item.step_id for item in output.chapter_titles}) != len(
-        output.chapter_titles
-    ):
-        raise ValueError("outline_chapter_titles_duplicate_step_ids")
+    validate_activity_plan(output, approved_step_ids)

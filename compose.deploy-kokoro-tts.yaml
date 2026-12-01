@@ -1,0 +1,61 @@
+# Corrected narration pipeline + provisioned Kokoro voice, default narrator af_bella.
+#
+# APPROVED DEPLOYMENT OVERLAY. Recreates exactly three services - api,
+# render-worker, frontend - and nothing else.
+#
+# It must be applied on top of the SAME file set the running containers were
+# created from. Read the labels off the live containers, not from this file:
+#
+#   docker inspect <container> --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}'
+#
+# The api and frontend were created from the deliverables overlay in
+# C:\ProgramData\OJU Video Forge\deployments, which supplies DELIVERY_TICKET_KEY,
+# APP_ENV and DEV_SELF_REVIEW_*; the render-worker was created from the
+# repository set. Applying this file to a shorter file list would silently drop
+# the deliverables signing key and the review flags.
+#
+#   docker compose --project-name oju-video-forge --env-file .env \
+#     -f compose.yaml -f compose.gpu.yaml -f compose.ollama.yaml \
+#     -f compose.narration.yaml \
+#     -f "C:/ProgramData/OJU Video Forge/deployments/compose.deploy-deliverables-e9d3b31.yaml" \
+#     -f compose.deploy-kokoro-tts.yaml \
+#     up -d --no-deps api render-worker frontend
+#
+# Images are pinned by immutable ID, not by a mutable tag. Each ID records
+# org.opencontainers.image.revision=ccf1566ef22448181a30eec0212d1c010b09d730.
+services:
+  api:
+    image: oju-video-forge-api@sha256:61682494604d3722ad3805abe81685d3ef6277cae027edda28cfc05cb2bdc959
+    # The API only *validates* a speech selection (approval/render call
+    # resolve_selection before a job exists), so it must be able to see whether
+    # Kokoro is provisioned. It runs no neural inference - the worker does.
+    # Read-only, same directory and same env as the worker, so the two processes
+    # can never disagree about what is available.
+    volumes:
+      - C:/ProgramData/OJU Video Forge/models/kokoro:/models/kokoro:ro
+    environment:
+      TTS_KOKORO_MODEL_DIR: /models/kokoro
+      TTS_DEFAULT_PROVIDER: kokoro
+      TTS_DEFAULT_VOICE: af_bella
+      # Validation-only process: readiness comes from provisioning, and the
+      # render path still refuses to synthesize here (no neural stack).
+      TTS_KOKORO_DELEGATED: "true"
+
+  render-worker:
+    image: oju-video-forge-render-worker@sha256:062af7336098c222e3dbb0c2c01e6ee8a4e49d93f476425834c6b7b195e035d6
+    # A dedicated directory - NOT the narration-models volume, whose root is
+    # itself the ASR model dir mounted at /models/asr. `:ro` means the worker can
+    # never modify a model it speaks from.
+    volumes:
+      - C:/ProgramData/OJU Video Forge/models/kokoro:/models/kokoro:ro
+    environment:
+      TTS_KOKORO_MODEL_DIR: /models/kokoro
+      TTS_DEFAULT_PROVIDER: kokoro
+      # Owner-selected default narrator (2026-11-30). af_heart, am_michael and
+      # bf_emma stay selectable; only the initial selection changes.
+      TTS_DEFAULT_VOICE: af_bella
+
+  frontend:
+    # Production (nginx) target, matching the running container. The previous
+    # dev-target image is not what production serves.
+    image: oju-video-forge-frontend@sha256:e411a83a4a5fc0acf43f9e7f37ebb6b85437cb2553de99cb5906cf323c3feeea

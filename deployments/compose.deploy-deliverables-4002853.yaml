@@ -1,0 +1,16 @@
+# Targeted deployment overlay for the Project Deliverables change (commit 4002853).
+#
+# Image-only, digest-pinned, and scoped to the two services that change. This
+# follows the existing precedent of
+# compose.deploy-frontend-narration-20261126.yaml. It deliberately names nothing
+# else: no volume, no network, no environment, no render-worker, no migrate.
+#
+# Prepared, NOT applied. Deployment requires explicit owner authorization; see
+# docs/operations/deliverables-deployment-runbook.md.
+
+services:
+  api:
+    image: oju-video-forge-api@sha256:444b23d007dd4dc7878c409e13213e3f2b10787a0e231eb3135f5aeb6896d2a0
+
+  frontend:
+    image: oju-video-forge-frontend@sha256:a4d272dcb40dbce1ee3171855d9a1cb34c3f2f15b3273da4ce9f7b8c047dd0ee

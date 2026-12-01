@@ -1,0 +1,72 @@
+# Portable llama.cpp GGUF model manifest.
+#
+# Host-agnostic: no absolute paths, no drive letters, no ERE-specific values.
+# The provisioning engine (scripts/model_provisioning.py) reads this file and is the
+# only consumer of the schema. New models are added as new entries under `models`
+# without changing the engine.
+#
+# Integrity policy: an artifact is usable only when BOTH its exact byte size and its
+# full SHA-256 match the values recorded here. File existence is never sufficient.
+# The hashes below were verified against upstream LFS identity at the pinned revision
+# (see docs/operations/GGUF-QWEN2.5-7B-ACQUISITION-MANIFEST.md).
+
+schema_version: 1
+
+# Directory name created inside the Docker volume, per model. The runtime mount is
+# `/models` and each model gets `/models/<model_directory>/`.
+volume_root: /models
+
+models:
+  qwen2.5-7b-instruct-q4_k_m:
+    display_name: Qwen2.5-7B-Instruct Q4_K_M
+    role: training_text
+    provider: llama.cpp
+
+    source:
+      kind: huggingface
+      repository: Qwen/Qwen2.5-7B-Instruct-GGUF
+      # Immutable commit SHA. Never "main".
+      revision: bb5d59e06d9551d752d08b292a50eb208b07ab1f
+      license: Apache-2.0
+      license_url: https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/blob/bb5d59e06d9551d752d08b292a50eb208b07ab1f/LICENSE
+
+    quantization: Q4_K_M
+
+    # Relative to volume_root. Must be a single path segment (no separators).
+    model_directory: qwen2.5-7B-Instruct-GGUF
+
+    # The file llama.cpp is pointed at. For split GGUFs this must be shard 00001 so
+    # llama.cpp discovers the companions through the split metadata.
+    entry_point: qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+
+    artifacts:
+      - name: qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf
+        size: 3993201344
+        sha256: dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db
+        lfs_oid: dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db
+      - name: qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf
+        size: 689872288
+        sha256: 539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a
+        lfs_oid: 539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a
+
+    # Split-GGUF requirements. total_tensors/split_count are asserted when the GGUF
+    # headers are parsed, so a mixed-revision pair is rejected rather than merged.
+    split:
+      count: 2
+      total_tensors: 339
+
+    # Minimum serving-engine capability. Only values that are actually established
+    # are recorded - no invented VRAM or version floors.
+    requirements:
+      serving_engine: llama.cpp
+      openai_compatible_api: true
+      # Verified at the pinned revision: GGUF v3, qwen2 architecture.
+      gguf_version: 3
+      architecture: qwen2
+
+    status: staged
+
+    provenance:
+      verified_by: sha256-vs-upstream-lfs
+      verified_on: "2026-11-23"
+      evidence: docs/operations/GGUF-QWEN2.5-7B-ACQUISITION-MANIFEST.md

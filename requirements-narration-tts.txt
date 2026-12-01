@@ -1,0 +1,31 @@
+# Direct dependencies for local neural text-to-speech (Kokoro-82M).
+#
+# Installed ONLY in the render-worker image (services/narration/Dockerfile),
+# together with requirements.lock.txt, using `pip install --require-hashes` from
+# requirements-narration-tts.lock.txt. The API image needs no neural runtime: it
+# only reads the provider catalog status.
+#
+# Provenance verified on ERE, 2026-11-30:
+#   kokoro 0.9.4   PyPI, Apache-2.0, requires-python <3.13,>=3.10
+#   misaki 0.9.4   PyPI, Apache-2.0 (the [en] extra pulls spacy + phonemizer-fork)
+#   torch 2.15.0   CPU wheel only, from https://download.pytorch.org/whl/cpu.
+#                  The default PyPI wheel is the CUDA build and drags in ~2.5 GB of
+#                  nvidia-* packages this CPU-only worker never uses.
+#   The worker base is debian-slim (glibc) because neither the slim nor the alpine
+#   (musl) base has prebuilt wheels for torch > 2.6.0 / numpy 2.x.
+#
+# `espeak-ng` is already in the worker image and is REQUIRED: misaki's English G2P
+# falls back to it for out-of-dictionary words.
+#
+# numpy is capped below 2 so a single numpy (the 1.26 series from
+# requirements.lock.txt) serves the whole image.
+kokoro==0.9.4
+misaki[en]==0.9.4
+soundfile==0.14.0
+torch==2.15.0+cpu
+numpy==1.26.4
+# NOT a PyPI distribution: spaCy language pipelines are installed from a pinned
+# release wheel. misaki runs spacy.cli.download("en_core_web_sm") at import time
+# when the package is absent, which cannot work in a read-only, offline container,
+# so it must be baked in. The wheel is hash-pinned in the Dockerfile.
+#   https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl

@@ -1,9 +1,52 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
+import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, NarrationTiming, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
 
 const PROCESSING = new Set(["queued", "transcribing", "analyzing_scenes", "drafting_script",
   "synthesizing_audio", "mixing_audio", "verifying_artifact"]);
+
+/**
+ * Shows predicted versus measured narration length and the coverage verdict.
+ *
+ * A script estimate is a plan; only the measured audio says whether speech
+ * actually fills the video. When speech is short, or a render recorded silent
+ * stretches nobody declared, the operator is told here - before approval - not
+ * after a mostly-silent MP4 has been produced.
+ */
+export function NarrationTimingPanel({ timing }: { timing?: NarrationTiming | null }) {
+  if (!timing) return null;
+  const coverage = timing.measured?.coverage ?? null;
+  const measured = timing.measured?.audio_duration_seconds ?? null;
+  const tone = coverage?
+    (coverage.status === "complete" ? "good" : coverage.status === "needs_script_revision" ? "bad" : "warn")
+    : "warn";
+  return <div className="narration-timing" aria-label="Narration timing">
+    <dl className="job-result deliverable-facts">
+      <div><dt>Script estimate</dt><dd>{formatSeconds(timing.predicted_seconds)}</dd></div>
+      <div><dt>Video length</dt><dd>{formatSeconds(timing.timeline_seconds)}</dd></div>
+      <div><dt>Measured speech</dt><dd>{measured === null ? "not rendered yet" : formatSeconds(measured)}</dd></div>
+      {coverage && <div><dt>Coverage</dt>
+        <dd>{Math.round(coverage.overall_coverage * 100)}% spoken · {formatSeconds(coverage.silent_seconds)} silent</dd>
+      </div>}
+    </dl>
+    {coverage && coverage.status !== "complete" && <p role="alert" className={`notice ${tone === "bad" ? "error" : "warning"}`}>
+      {coverage.status === "needs_script_revision"
+        ? "The approved script cannot be spoken in the time it was given. Revise the script or its timing; it will not be sped up or stretched."
+        : `This narration has ${formatSeconds(coverage.silent_seconds)} of undeclared silence. Revise the script or timing, or mark the silence intentional.`}
+    </p>}
+    {coverage?.intentional_silence && coverage.status === "complete" && <p className="fine-print">
+      Silent stretches were declared intentional by the author.
+    </p>}
+  </div>;
+}
+
+function formatSeconds(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  const total = Math.round(value * 10) / 10;
+  const minutes = Math.floor(total / 60);
+  const rest = total - minutes * 60;
+  return minutes > 0 ? `${minutes}m ${rest.toFixed(1)}s` : `${rest.toFixed(1)}s`;
+}
 
 export function safeHref(url: string | undefined, trustedOrigin: string | undefined): string | undefined {
   if (!url || !trustedOrigin) return undefined;
@@ -40,6 +83,7 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
   const [workflow, setWorkflow] = useState("narration");
   const [ocr, setOcr] = useState(true);
   const [vision, setVision] = useState(false);
+  const visionTouched = useRef(false);
   const [style, setStyle] = useState("instructional");
   const [instructions, setInstructions] = useState("");
   const [objectives, setObjectives] = useState("");
@@ -167,6 +211,15 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
     clearUrls(); setDirty(true);
     setScript((items) => items.map((item, i) => i === index ? { ...item, ...patch } : item));
   }
+  // A newly opened form defaults to the CPU-only path. Selecting speech
+  // transcription opts in to the local Whisper model explicitly; nothing here
+  // overrides a choice the operator has already made in this form.
+  function chooseAnalysisMode(next: string) {
+    setMode(next);
+    if (next === "manual" && workflow !== "silent_training" && !visionTouched.current) {
+      setVision(false);
+    }
+  }
   return <section className="panel" aria-labelledby="narration-heading">
     <h2 id="narration-heading">Narrate existing video</h2>
     <p>Preserves the uploaded visuals. CPU speech/OCR require the optional narration worker.
@@ -191,14 +244,24 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
         <option value="silent_training">Silent recording to training module</option>
       </select></label>
       <label>Analysis mode<select value={workflow === "silent_training" ? "manual" : mode}
-        disabled={workflow === "silent_training"} onChange={(event) => setMode(event.target.value)}>
+        disabled={workflow === "silent_training"} onChange={(event) => chooseAnalysisMode(event.target.value)}>
         <option value="transcript">Speech transcription (local model required)</option>
         <option value="manual">Manual script + sampled scenes (no ASR)</option>
       </select></label>
+      <p role="note">Selected workflow: <strong>{workflow === "silent_training"
+        ? "Silent recording to training module" : "Narrate existing video"}</strong>
+        {" \u00b7 "}analysis mode: <strong>{workflow === "silent_training" ? "manual (no ASR)" : mode}</strong>
+        {" \u00b7 "}OCR: <strong>{ocr ? "on" : "off"}</strong>
+        {" \u00b7 "}vision: <strong>{vision ? "ON (GPU)" : "off"}</strong></p>
       <label><input type="checkbox" checked={ocr} onChange={(event) => setOcr(event.target.checked)} />
         Extract on-screen text with private Docling RapidOCR</label>
-      <label><input type="checkbox" checked={vision} onChange={(event) => setVision(event.target.checked)} />
+      <label><input type="checkbox" checked={vision} onChange={(event) => {
+        visionTouched.current = true;
+        setVision(event.target.checked);
+      }} />
         Analyze up to six frames using a configured local vision model</label>
+      {vision && <p role="alert">GPU vision is enabled. This submission requires fresh signed host
+        telemetry and the heavy-inference lease, and will fail closed if admission is unavailable.</p>}
       <label>Narration style<select value={style} onChange={(event) => setStyle(event.target.value)}>
         <option value="instructional">Instructional</option><option value="documentary">Documentary</option>
         <option value="concise_technical">Concise technical explanation</option>
@@ -504,6 +567,7 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
       </fieldset>}
       {audio && <button onClick={() => void download(audio.id, "audio")}>Preview narration audio</button>}
       {audioUrl && <audio controls src={audioUrl} aria-label="Approved narration audio" />}
+      <NarrationTimingPanel timing={row.timing} />
       {output && <button onClick={() => void download(output.id, "video")}>Preview completed narration MP4</button>}
       {videoUrl && <><video controls src={videoUrl} aria-label="Narrated source video" style={{ maxWidth: "100%" }} />
         {videoDownloadHref && <a href={videoDownloadHref} download="narrated-video.mp4" rel="noopener">

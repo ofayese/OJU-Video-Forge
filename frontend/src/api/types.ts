@@ -308,4 +308,159 @@ export interface NarrationResult {
   };
   artifacts: { id: string; job_id: string; filename: string; media_type: string;
     sha256: string; size_bytes: number; script_revision: number }[];
+  /** Predicted vs measured narration duration; a mismatch must be reconciled. */
+  timing?: NarrationTiming | null;
+}
+
+export interface NarrationTiming {
+  predicted_seconds: number;
+  timeline_seconds: number | null;
+  measured: {
+    provider: string | null;
+    voice: string | null;
+    audio_duration_seconds: number | null;
+    timeline_seconds: number | null;
+    coverage: NarrationCoverage | null;
+  } | null;
+}
+
+/** Verdict of the measured timing contract (app/narration.py narration_coverage). */
+export interface NarrationCoverage {
+  status: "complete" | "timing_revision_required" | "needs_script_revision";
+  reason: string;
+  spoken_seconds: number;
+  silent_seconds: number;
+  timeline_seconds: number;
+  overall_coverage: number;
+  intentional_silence: boolean;
+  findings: { segment_id?: string; reason: string }[];
+}
+
+// ---------------------------------------------------------------------------
+// Project deliverables (GET /v1/projects/{id}/deliverables)
+// ---------------------------------------------------------------------------
+
+/** Delivery readiness, distinct from the workflow status it is derived from. */
+export type DeliveryState =
+  | "approved"
+  | "awaiting_review"
+  | "processing"
+  | "rejected"
+  | "failed"
+  | "missing_artifact";
+
+export type ArtifactKind = "video" | "audio" | "subtitles" | "provenance" | "other";
+
+export interface DeliverableArtifact {
+  id: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  sha256: string;
+  created_at: string | null;
+  is_primary: boolean;
+  kind: ArtifactKind;
+  downloadable: boolean;
+  previewable: boolean;
+}
+
+export interface DeliverableNarrationFacts {
+  provider: string | null;
+  voice: string | null;
+  model: string | null;
+  model_revision: string | null;
+  render_profile: string | null;
+  stage: string | null;
+  revision: number | null;
+  approved_revision: number | null;
+  /** Measured length of the synthesized speech, from the job's provenance. */
+  audio_duration_seconds: number | null;
+  timeline_seconds: number | null;
+  is_legacy_engine: boolean | null;
+}
+
+export interface DeliverableSourceMedia {
+  id: string;
+  filename: string;
+  sha256: string;
+  size_bytes: number;
+}
+
+export interface DeliverableReview {
+  decision: "approved" | "rejected";
+  actor: string;
+  at: string | null;
+  version: number;
+  artifact_id: string;
+  artifact_sha256: string;
+}
+
+export interface DeliverableMediaFacts {
+  duration_seconds: number;
+  width: number | null;
+  height: number | null;
+  video_codec: string | null;
+}
+
+export interface Deliverable {
+  job_id: string;
+  project_id: string;
+  operation: string;
+  product_name: string;
+  output_type: "video" | "audio" | "other";
+  /** Human-facing product type (timeline render, narrated video, ...). */
+  product_type: string;
+  /** True only when the product carries a registered narration audio track. */
+  has_narration: boolean;
+  audio_present: boolean;
+  audio_duration_seconds: number | null;
+  timeline_seconds: number | null;
+  is_legacy_engine: boolean | null;
+  created_at: string | null;
+  updated_at: string | null;
+  source_media: DeliverableSourceMedia | null;
+  narration_id: string | null;
+  narration: DeliverableNarrationFacts | null;
+  render_profile: string | null;
+  workflow_status: string;
+  delivery_state: DeliveryState;
+  delivery_ready: boolean;
+  review_accessible: boolean;
+  quarantined: boolean;
+  review_version: number;
+  review: DeliverableReview | null;
+  provenance: {
+    tts: Record<string, unknown> | null;
+    render_profile: string | null;
+    render_codec: string | null;
+    output_sha256: string | null;
+    script_revision: number | null;
+  } | null;
+  artifacts: DeliverableArtifact[];
+  media: DeliverableMediaFacts | null;
+  can_download: boolean;
+  can_package: boolean;
+  review_access: boolean;
+}
+
+export interface DeliverableList {
+  project_id: string;
+  role: string;
+  deliverables: Deliverable[];
+  total: number;
+  limit: number;
+  offset: number;
+  /** Jobs withheld from the listing by the incident-exclusion safeguard. */
+  excluded_count: number;
+}
+
+export interface MediaAccessTicket {
+  ticket: string;
+  expires_at: string;
+  expires_in: number;
+  url: string;
+  artifact_id: string;
+  sha256: string;
+  media_type: string;
+  access: "approved_delivery" | "review_access";
 }

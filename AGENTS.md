@@ -212,6 +212,12 @@ service identity. Agents may prepare review *packages* (summaries, checklists,
 evidence bundles), inspect decisions, and exercise authorization with isolated
 fixtures - but must not record approvals against real product content.
 
+This rule was documented but not enforced until `DEV_SELF_REVIEW_ENABLED` existed.
+Narration script approval now enforces it, with one explicit development-only
+exception (flag off by default, `APP_ENV=development`, project allowlist,
+owner-only, audited). The conflict, the enforcement point, and what it does not
+relax are recorded in `docs/development/DEV-SELF-REVIEW-POLICY.md`.
+
 ## 10. Evidence standards
 
 For any completion or acceptance claim, include:

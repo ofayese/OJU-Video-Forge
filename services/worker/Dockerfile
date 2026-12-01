@@ -1,4 +1,8 @@
 FROM python:3.12-alpine3.22@sha256:a190708a2dec1bd18b1decb539f8e8f5407abaa9bf39cacda583f7f8c11db322
+# Build-arg defaults keep this buildable without arguments; CI/operators pass the
+# commit the image was actually built from so the OCI label is not stale evidence.
+ARG OCI_REVISION=0f942f8c51908bb526e2d0672957ec44797db205
+ARG OCI_VERSION=0.1.0+checkpoint.9cf5173
 WORKDIR /opt/forge
 RUN apk update && apk upgrade --no-cache \
  && apk add --no-cache ffmpeg=6.1.2-r2 ca-certificates font-dejavu=2.37-r6 gosu espeak-ng=1.52.0-r0 \
@@ -19,11 +23,11 @@ RUN mkdir -p /opt/forge/telemetry-state && chown forge:forge /opt/forge/telemetr
 # Read-only signed observation mount point (parent dir for observation.json).
 # Owned by forge; the observation file itself is mounted read-only at runtime.
 RUN mkdir -p /opt/forge/telemetry/observation && chown forge:forge /opt/forge/telemetry/observation
-COPY services/docker-entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+LABEL org.opencontainers.image.revision="$OCI_REVISION" \
+      org.opencontainers.image.source="https://github.com/OJU-Video-Forge/OJU-Video-Forge" \
+      org.opencontainers.image.version="$OCI_VERSION"
 EXPOSE 8000
-# Declare the non-root user (DS-0002). The gosu entrypoint still starts as root so it can
-# re-chown the root-owned named volumes (cap_add SETUID/SETGID); docker run --user overrides it.
+# Pattern A: direct non-root startup. USER forge (UID 10001) is declared; no gosu
+# entrypoint is used. Named volumes must already be owned by 10001.
 USER forge
-ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python","-m","app.worker"]

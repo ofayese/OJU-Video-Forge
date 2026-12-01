@@ -181,7 +181,19 @@ def test_privileged_boundary_services_keep_no_new_privileges():
         if service.get("cap_add")
     }
     # The compose file must actually exercise this rule, not pass vacuously.
-    assert {"api", "render-worker"} <= privileged
+    #
+    # Only ``api`` needs capabilities: its Dockerfile starts as root
+    # (``USER root``) and drops to forge through a gosu entrypoint, which needs
+    # SETUID/SETGID. ``render-worker`` uses direct non-root startup
+    # (``USER forge``, no gosu), so its SETUID/SETGID grant was dead and has
+    # been removed -- CapEff/CapBnd are zero, which is the baseline the
+    # narration security exception is bound to. Asserting render-worker here
+    # would require re-granting capabilities the worker never uses.
+    assert "api" in privileged
+    assert "render-worker" not in privileged, (
+        "render-worker must not hold capabilities: its Dockerfile starts as "
+        "forge directly and never calls setuid/setgid"
+    )
 
     for name in ("api", "render-worker", "dispatcher", "frontend", "migrate"):
         security_opt = base["services"][name].get("security_opt")
@@ -194,6 +206,7 @@ def test_privileged_boundary_services_keep_no_new_privileges():
                 f"{name} overrides security_opt without no-new-privileges: {security_opt}"
             )
 
-    # Capability additions are limited to the privilege-drop pair.
-    for name in ("api", "render-worker"):
-        assert set(base["services"][name]["cap_add"]) == {"SETUID", "SETGID"}
+    # Capability additions are limited to the privilege-drop pair, and to the
+    # services that actually perform a privilege drop.
+    assert set(base["services"]["api"]["cap_add"]) == {"SETUID", "SETGID"}
+    assert not base["services"]["render-worker"].get("cap_add")

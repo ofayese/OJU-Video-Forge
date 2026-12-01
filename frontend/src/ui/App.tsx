@@ -14,6 +14,7 @@ import type {
 } from "../api/types";
 import { AuthenticatedReview, ReviewPanel } from "./ReviewPanel";
 import { NarrationWorkspace } from "./NarrationWorkspace";
+import { ProjectDeliverables } from "./ProjectDeliverables";
 import { ReviewQueue } from "./ReviewQueue";
 
 const ACTIVE = new Set(["queued", "dispatch_pending", "running", "verifying"]);
@@ -234,6 +235,7 @@ export function ProjectWorkspace({ projectId, token }: { projectId: string; toke
   const [job, setJob] = useState<VideoJob | null>(null);
   const [jobError, setJobError] = useState("");
   const [narrationSession, setNarrationSession] = useState(0);
+  const [deliverableRefresh, setDeliverableRefresh] = useState(0);
   const [selectedNarrationId, setSelectedNarrationId] = useState("");
   const [artifactUrl, setArtifactUrl] = useState("");
   const [models, setModels] = useState<VideoModel[]>([]);
@@ -253,6 +255,12 @@ export function ProjectWorkspace({ projectId, token }: { projectId: string; toke
   function releaseArtifact() {
     artifact.clear();
     setArtifactUrl("");
+  }
+  /** A job reaching a reviewable/approved state may have produced a deliverable. */
+  function noteDeliverableCandidate(status: string) {
+    if (["awaiting_review", "approved", "rejected", "failed"].includes(status)) {
+      setDeliverableRefresh((value) => value + 1);
+    }
   }
   useEffect(() => () => artifact.clear(), [artifact]);
   async function loadMedia() {
@@ -381,6 +389,7 @@ export function ProjectWorkspace({ projectId, token }: { projectId: string; toke
         const result = await api.getJob(id, token);
         if (!active || !live.current || generation !== jobGeneration.current) return;
         setJob(result); setJobError("");
+        noteDeliverableCandidate(result.status);
         if (!artifactReady(result.status)) releaseArtifact();
         if (ACTIVE.has(result.status)) timeout = setTimeout(() => void poll(), 3000);
       } catch (reason) {
@@ -448,6 +457,7 @@ export function ProjectWorkspace({ projectId, token }: { projectId: string; toke
     <NarrationWorkspace key={narrationSession} projectId={projectId} token={token} media={media} narrationId={selectedNarrationId} onActivate={() => {
       jobGeneration.current++; setJob(null); releaseArtifact(); setSelectedNarrationId("");
     }} />
+    <ProjectDeliverables projectId={projectId} token={token} refreshKey={deliverableRefresh} />
     <ReviewQueue projectId={projectId} token={token} onSelectNarration={setSelectedNarrationId} />
     <section className="panel" aria-labelledby="ai-generation-heading">
       <h2 id="ai-generation-heading">AI video generation</h2>

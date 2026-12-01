@@ -16,16 +16,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="Bash is required to exercise the lifecycle helper")
 @pytest.mark.skipif(os.name == "nt", reason="bash not available on Windows")
+@pytest.mark.parametrize(("environment", "narration", "project", "expect_narration"), [
+    ("application", False, "oju-video-forge", False),
+    ("application", True, "oju-video-forge", True),
+    # The narration overlay is supported for acceptance as well as application
+    # (scripts/forge.sh); acceptance simply requires its own private env file.
+    ("acceptance", True, "oju-video-forge-acceptance", True),
 @pytest.mark.parametrize(("environment", "narration", "expected"), [
     ("application", False, 0),
     ("application", True, 0),
     ("acceptance", True, 0),
     ("integration", True, 1),
 ])
-def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, expected):
+def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, project, expect_narration):
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     shutil.copy(ROOT / "scripts" / "forge.sh", scripts / "forge.sh")
+    # Synthetic, non-production secrets. Distinct per environment: forge.sh
+    # rejects two environments that share one database secret.
+    (tmp_path / ".env").write_text(f"DB_PASSWORD={'a' * 40}\n", encoding="utf-8")
+    (tmp_path / ".env.acceptance.local").write_text(f"DB_PASSWORD={'b' * 40}\n", encoding="utf-8")
     (tmp_path / ".env").write_text(f"DB_PASSWORD={'x' * 40}\n", encoding="utf-8")
     (tmp_path / ".env.acceptance.local").write_text(f"DB_PASSWORD={'y' * 40}\n", encoding="utf-8")
     (tmp_path / ".env.integration.local").write_text(f"DB_PASSWORD={'z' * 40}\n", encoding="utf-8")
@@ -41,6 +51,37 @@ def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, 
         args.append("--narration")
     result = subprocess.run([*args, "config", "--quiet"], env=env, capture_output=True, text=True,
                             encoding="utf-8", errors="replace")
+    assert result.returncode == 0, result.stderr
+    assert ("compose.narration.yaml" in result.stdout) is expect_narration
+    lines = result.stdout.splitlines()
+    assert lines[1:3] == ["--project-name", project]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="Bash is required to exercise the lifecycle helper")
+@pytest.mark.skipif(os.name == "nt", reason="bash not available on Windows")
+def test_forge_bash_rejects_missing_private_env(tmp_path):
+    """A test environment without its own private env file fails closed.
+
+    This is the testable environment contract: no live production secret is
+    required, and the production requirement (a per-environment private file
+    with a strong, unique secret) is never relaxed.
+    """
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    shutil.copy(ROOT / "scripts" / "forge.sh", scripts / "forge.sh")
+    (tmp_path / ".env").write_text(f"DB_PASSWORD={'a' * 40}\n", encoding="utf-8")
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+    docker.chmod(0o755)
+    env = os.environ.copy()
+    for key in ("COMPOSE_PROJECT_NAME", "COMPOSE_FILE", "COMPOSE_PROFILES", "DB_PASSWORD"):
+        env.pop(key, None)
+    env["PATH"] = f"{tmp_path}{os.pathsep}{env['PATH']}"
+    result = subprocess.run(["bash", str(scripts / "forge.sh"), "acceptance", "--narration",
+                             "config", "--quiet"], env=env, capture_output=True, text=True,
+                            encoding="utf-8", errors="replace")
+    assert result.returncode == 1
+    assert "Private environment file is missing." in result.stderr
     assert result.returncode == expected
     if expected == 0:
         assert ("compose.narration.yaml" in result.stdout) is narration

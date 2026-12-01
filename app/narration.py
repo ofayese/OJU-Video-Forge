@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -24,6 +23,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import speech_providers
 from .training import TeachingSegment
 
 ASR_REVISION = "d90ca5fe260221311c53c58e660288d3deb8d356"
@@ -40,6 +40,12 @@ OCR_MAX_RESPONSE_BYTES = 64 * 1024
 OCR_MAX_TEXT_CHARS = 4000
 OCR_REQUEST_TIMEOUT = 30.0
 OCR_SCENES_TIMEOUT = 30.0
+# Per-frame ceiling for one scene OCR call, and the ceiling for the whole pass.
+# The pass budget must scale with the frame count: a single realistic frame takes
+# ~12-15 s on the CPU Docling service at 960x540, so a fixed 30 s gate let one
+# frame starve every later frame of the same recording.
+OCR_SCENE_FRAME_TIMEOUT = 30.0
+OCR_SCENE_PASS_MAX_TIMEOUT = 600.0
 OCR_CANCEL_POLL_INTERVAL = 0.05
 OCR_MODEL_SHA256 = {
     "PP-OCRv6_det_small.onnx": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
@@ -77,11 +83,25 @@ class NarrationOptions(BaseModel):
     vision: bool = False
     voice: Literal["en-us", "en-gb"] = "en-us"
     rate: int = Field(default=160, strict=True, ge=100, le=220)
+    # Engine selection. Persisted with the options so a render is reproducible
+    # and provenance records the engine that actually produced the audio. The
+    # defaults reproduce the pre-provider behaviour exactly (espeak-ng en-us);
+    # a neural voice is chosen explicitly, never by silent substitution.
+    tts_provider: str = Field(default="espeak_ng", max_length=32)
+    tts_model: str = Field(default="", max_length=128)
+    tts_model_revision: str = Field(default="", max_length=128)
+    tts_voice: str = Field(default="", max_length=64)
+    tts_expressiveness: float | None = Field(default=None, ge=0.0, le=1.0)
+    tts_pronunciation: list[dict] = Field(default_factory=list, max_length=32)
     audio_mode: Literal["replace", "mix", "preserve"] = "replace"
     original_volume: int = Field(default=20, strict=True, ge=0, le=100)
     narration_gain: int = Field(default=100, strict=True, ge=0, le=150)
     render_annotations: bool = False
     render_profile: Literal["source_passthrough", "h264_aac"] = "source_passthrough"
+    # A creator may deliberately leave screens silent (a demonstration with no
+    # commentary). That is a decision, so it is recorded explicitly rather than
+    # inferred; without it, a large silent stretch is treated as a defect.
+    intentional_silence: bool = False
 
 
 def digest(path: Path) -> str:
@@ -181,7 +201,8 @@ def probe(path: Path, check: Callable[[], None]) -> dict:
     result = json.loads(run([
         "ffprobe", "-v", "error", "-show_entries",
         "format=start_time,duration:stream=codec_type,codec_name,width,height,"
-        "sample_aspect_ratio,avg_frame_rate,duration,start_time,time_base",
+        "sample_aspect_ratio,avg_frame_rate,duration,start_time,time_base,"
+        "sample_rate,channels",
         "-of", "json", str(path),
     ], check))
     duration = float(result.get("format", {}).get("duration", 0))
@@ -650,8 +671,9 @@ def scenes(source: Path, directory: Path, metadata: dict, options: NarrationOpti
     count = min(12, max(1, math.ceil(duration / 10)))
     output = []
     previous = None
-    # Share an OCR-only budget so sequential frames cannot multiply the timeout.
-    ocr_remaining = OCR_SCENES_TIMEOUT
+    # One OCR budget for the whole pass so a slow service cannot multiply the total
+    # wait, but sized per frame so early frames cannot starve later ones.
+    ocr_remaining = min(OCR_SCENE_PASS_MAX_TIMEOUT, OCR_SCENE_FRAME_TIMEOUT * count)
     for index in range(count):
         check()
         seconds = Decimal(str(duration)) * index / count
@@ -698,7 +720,7 @@ def scenes(source: Path, directory: Path, metadata: dict, options: NarrationOpti
             try:
                 if ocr_remaining <= 0:
                     raise NarrationError("ocr_service_timeout")
-                ocr_result = extract_ocr(frame, check, ocr_remaining)
+                ocr_result = extract_ocr(frame, check, min(ocr_remaining, OCR_SCENE_FRAME_TIMEOUT))
                 ocr_status = "complete" if ocr_result["text"] else "no_text"
             except (NarrationError, httpx.HTTPError, json.JSONDecodeError) as exc:
                 check()
@@ -790,53 +812,292 @@ def draft(analysis: dict, options: NarrationOptions) -> list[dict]:
 
 
 def subtitles(segments: list[dict], fmt: str) -> bytes:
+    """Build cues from the segments that were actually spoken, and only those.
+
+    A segment with no speech gets no cue. When ``audio_ms`` is present the cue
+    ends at the real end of the synthesized speech rather than the window the
+    author drew, so a caption never claims dialogue over silence.
+    """
     def stamp(ms):
-        seconds, milli = divmod(ms, 1000)
+        seconds, milli = divmod(int(round(ms)), 1000)
         minutes, seconds = divmod(seconds, 60)
         hours, minutes = divmod(minutes, 60)
         return f"{hours:02}:{minutes:02}:{seconds:02}{',' if fmt == 'srt' else '.'}{milli:03}"
+
     cues = []
-    for index, item in enumerate(segments, 1):
-        if item["text"].strip():
-            cues.append(f"{index}\n{stamp(item['start_ms'])} --> {stamp(item['end_ms'])}\n{item['text']}\n")
+    for item in segments:
+        if not str(item.get("text") or "").strip():
+            continue
+        start = int(item["start_ms"])
+        end = int(item["end_ms"])
+        audio_ms = item.get("audio_ms")
+        if audio_ms is not None:
+            # A measured zero means the provider produced no speech for this text.
+            # There is nothing to caption, so no cue is emitted at all.
+            if int(audio_ms) <= 0:
+                continue
+            measured_end = start + int(audio_ms)
+            if measured_end < end:
+                end = max(measured_end, start + 1)
+        cues.append(f"{len(cues) + 1}\n{stamp(start)} --> {stamp(end)}\n{item['text']}\n")
     return (("WEBVTT\n\n" if fmt == 'vtt' else "") + "\n".join(cues)).encode()
 
 
+# ---------------------------------------------------------------------------
+# Narration timing contract
+# ---------------------------------------------------------------------------
+
+# How much of a segment's spoken window the measured speech must fill before the
+# narration is called complete. A narrator who finishes a sentence and then
+# leaves the screen sitting there is a real defect (the incident this contract
+# exists to prevent: 35 s of speech inside a 90 s video), so the floor is high.
+MIN_SEGMENT_COVERAGE = 0.85
+# How much of the whole video the spoken script must cover. Screens that are
+# intentionally silent still cost a little, but a third of the video silent is
+# not an instructional narration.
+MIN_OVERALL_COVERAGE = 0.85
+# Sub-second rounding and encoder frame quantisation are not a defect.
+TIMING_TOLERANCE_SECONDS = 0.25
+
+COVERAGE_COMPLETE = "complete"
+# A gap shorter than this is rounding, not a pause: concatenating a zero-length
+# WAV is an FFmpeg error, so it is skipped rather than written.
+GAP_EPSILON_SECONDS = 0.001
+COVERAGE_REVISION_REQUIRED = "timing_revision_required"
+# Raised when the text simply cannot be spoken in the window it was given. This
+# is a script/timing decision for a human - never something to fix by speeding
+# the voice up or by stretching a short take across the video.
+NEEDS_SCRIPT_REVISION = "needs_script_revision"
+
+
+def speech_seconds(text: str, rate: int = 160) -> float:
+    """Words/minute estimate for SCRIPT AUTHORING only, never for validation.
+
+    This is the same arithmetic ``validate_script`` records as ``estimated_ms``.
+    It answers "can this text plausibly fit?" before a render is spent; whether
+    it actually fits is answered only by the measured audio.
+    """
+    words = len(str(text or "").split())
+    return words / max(int(rate), 1) * 60.0
+
+
+def narration_coverage(segments: list[dict], duration: float,
+                       check: Callable[[], None] | None = None,
+                       *, intentional_silence: bool = False) -> dict:
+    """Compare *measured* speech against the timeline it was supposed to cover.
+
+    Input segments are the per-segment measurements recorded during synthesis
+    (``segment_id``/``start_ms``/``end_ms``/``audio_ms``). Nothing here trusts
+    ``estimated_ms``: an estimate is a plan, and the defect this detects is
+    exactly the case where a plan was mistaken for the result.
+
+    When ``check`` is supplied, each segment's WAV is measured again with
+    ffprobe so the recorded numbers are also proven to describe real audio.
+
+    Returns a structured verdict. ``complete`` is the only state that may be
+    described as a finished narration.
+    """
+    duration_ms = int(round(float(duration) * 1000))
+    tolerance_ms = int(round(TIMING_TOLERANCE_SECONDS * 1000))
+    spoken = [item for item in segments
+              if item.get("audio_ms") is not None and int(item["audio_ms"]) > 0]
+    findings = []
+    for item in spoken:
+        audio_ms = int(item["audio_ms"])
+        window_ms = int(item["end_ms"]) - int(item["start_ms"])
+        if window_ms <= 0:
+            findings.append({"segment_id": item.get("segment_id"),
+                             "reason": "invalid_window"})
+            continue
+        if audio_ms > window_ms + tolerance_ms:
+            findings.append({"segment_id": item.get("segment_id"),
+                             "reason": "speech_overruns_window"})
+            continue
+        coverage = audio_ms / window_ms
+        if coverage < MIN_SEGMENT_COVERAGE:
+            findings.append({
+                "segment_id": item.get("segment_id"),
+                "reason": "speech_short_of_window",
+                "spoken_seconds": round(audio_ms / 1000, 3),
+                "window_seconds": round(window_ms / 1000, 3),
+                "coverage": round(coverage, 3),
+            })
+    spoken_ms = sum(int(item["audio_ms"]) for item in spoken)
+    overall = (spoken_ms / duration_ms) if duration_ms > 0 else 0.0
+    overruns = [item for item in findings
+                if item["reason"] in {"speech_overruns_window", "invalid_window"}]
+    short_segments = [item for item in findings
+                      if item["reason"] == "speech_short_of_window"]
+    # Precedence is deliberate. A structural problem (nothing spoken, a segment
+    # that cannot fit its own window) is reported before a coverage shortfall,
+    # because it is the more specific and more actionable fact.
+    if not spoken:
+        status, reason = NEEDS_SCRIPT_REVISION, "no_spoken_segments"
+    elif overruns:
+        status, reason = COVERAGE_REVISION_REQUIRED, "speech_does_not_fit_window"
+    elif short_segments or overall < MIN_OVERALL_COVERAGE:
+        # Silence the author declared is not a defect; silence nobody asked for is.
+        status, reason = (COVERAGE_COMPLETE, "") if intentional_silence else (
+            COVERAGE_REVISION_REQUIRED, "unintended_silence")
+    else:
+        status, reason = COVERAGE_COMPLETE, ""
+    return {
+        "status": status,
+        "reason": reason,
+        "spoken_seconds": round(spoken_ms / 1000, 3),
+        "silent_seconds": round(max(0, duration_ms - spoken_ms) / 1000, 3),
+        "timeline_seconds": round(duration_ms / 1000, 3),
+        "overall_coverage": round(overall, 3),
+        "minimum_segment_coverage": MIN_SEGMENT_COVERAGE,
+        "minimum_overall_coverage": MIN_OVERALL_COVERAGE,
+        "intentional_silence": bool(intentional_silence),
+        "findings": findings,
+    }
+
+
+def _speech_selection(options: NarrationOptions) -> tuple[str, str]:
+    """Resolve the persisted engine/voice names for espeak and neural providers.
+
+    ``voice``/``rate`` predate the provider catalog and stay authoritative when
+    the selected provider is espeak (they are that engine's voice ids). For any
+    other provider the explicit ``tts_voice`` is required, so a legacy field can
+    never masquerade as, say, a Kokoro voice.
+    """
+    if options.tts_provider == "espeak_ng":
+        return options.tts_provider, options.voice
+    return options.tts_provider, options.tts_voice
+
+
+def speech_request(options: NarrationOptions, text: str) -> speech_providers.SpeechRequest:
+    provider, voice = _speech_selection(options)
+    catalog = speech_providers.catalog()
+    definition = speech_providers.resolve_selection(catalog, provider, voice)
+    try:
+        pronunciation = [speech_providers.PronunciationEdit(**item)
+                         for item in options.tts_pronunciation]
+    except ValueError as exc:
+        raise NarrationError("tts_pronunciation_invalid") from exc
+    resources = {"repo_id": catalog.kokoro_repo_id} if provider == "kokoro" else {}
+    try:
+        return speech_providers.build_request(
+            definition, voice, text, rate=options.rate,
+            language=options.language, expressiveness=options.tts_expressiveness,
+            pronunciation=pronunciation, resources=resources,
+        )
+    except speech_providers.SpeechError as exc:
+        raise NarrationError(exc.code) from exc
+
+
+# Measurements of the most recent synthesis in this process. It is read
+# immediately by the narration job to build provenance, carries no script text,
+# and is cleared at the start of every call.
+_last_synthesis: dict = {}
+
+
+def synthesis_measurements() -> dict:
+    return dict(_last_synthesis)
+
+
+def _segment_synthesizer() -> Callable[..., speech_providers.SpeechResult]:
+    # Indirection so tests can substitute a synthesizer without the narration
+    # module holding a second, divergent engine.
+    return speech_providers.synthesize
+
+
+def _request_builder() -> Callable[..., speech_providers.SpeechRequest]:
+    return speech_request
+
+
 def synthesize(script: list[dict], directory: Path, options: NarrationOptions,
-               duration: float, check: Callable[[], None]) -> Path:
-    if not shutil.which("espeak-ng"):
-        raise NarrationError("tts_runtime_unavailable; optional narration worker required")
+               duration: float, check: Callable[[], None], *,
+               require_coverage: bool = True) -> Path:
+    """Render approved narration segments through the selected speech provider.
+
+    Each segment is synthesized separately so its measured duration can be
+    checked against its approved time window (a generated voice that overruns
+    is reported as ``timing_revision_required``; it is never truncated or sped
+    up). Segments are then laid on the timeline with explicit silence and the
+    result is loudness-normalised to the same target as before.
+
+    ``require_coverage`` enforces the full-video timing contract. A voice
+    preview sets it to False: it renders a short sample of the script and is
+    not a deliverable, so a long silent tail there is expected.
+    """
+    provider, voice = _speech_selection(options)
+    segment_provider = _segment_synthesizer()
+    request_builder = _request_builder()
     chunks = []
     cursor = 0.0
+    measured = []
     for index, item in enumerate(script):
         if not item["text"].strip():
             continue
-        text = directory / f"speech-{index}.txt"
-        text.write_text(item["text"], encoding="utf-8")
-        wav = directory / f"speech-{index}.wav"
-        run(["espeak-ng", "-v", options.voice, "-s", str(options.rate),
-             "-f", str(text), "-w", str(wav)], check, 30)
-        seconds = float(probe(wav, check)["format"]["duration"])
+        request = request_builder(options, item["text"])
+        segment_dir = directory / f"speech-{index}"
+        segment_dir.mkdir(parents=True, exist_ok=True)
+        result = segment_provider(request, segment_dir, check)
+        wav = segment_dir / result.path.name
+        seconds = result.duration_seconds
+        measured.append({
+            "segment_id": item["id"], "start_ms": item["start_ms"],
+            "end_ms": item["end_ms"], "audio_ms": math.ceil(seconds * 1000),
+            "provider": result.provenance.get("provider"),
+            "voice": result.provenance.get("voice"),
+            "audio_sha256": result.provenance.get("audio_sha256"),
+        })
         available = (item["end_ms"] - item["start_ms"]) / 1000
         if seconds > available:
-            raise NarrationError(f"timing_revision_required; segment {item['id']} needs {math.ceil(seconds * 1000)} ms")
+            _last_synthesis["provider"] = result.provenance.get("provider")
+            _last_synthesis["voice"] = result.provenance.get("voice")
+            _last_synthesis["segments"] = measured
+            raise NarrationError(
+                f"timing_revision_required; segment {item['id']} needs {math.ceil(seconds * 1000)} ms")
         start = item["start_ms"] / 1000
-        if start > cursor:
-            silence = directory / f"gap-{index}.wav"
+        if start > cursor + GAP_EPSILON_SECONDS:
+            gap = segment_dir / "gap.wav"
             run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-                 "anullsrc=r=22050:cl=mono", "-t", str(start - cursor), "-c:a", "pcm_s16le",
-                 str(silence)], check, 30)
-            chunks.append(silence)
+                 f"anullsrc=r={speech_providers.NARRATION_SAMPLE_RATE}:cl=mono",
+                 "-t", f"{start - cursor:.6f}", "-c:a", "pcm_s16le",
+                 str(gap)], check, 30)
+            chunks.append(gap)
         chunks.append(wav)
         cursor = start + seconds
     if not chunks:
         raise NarrationError("empty_script; approve at least one spoken segment")
     listing = directory / "concat.txt"
-    listing.write_text("\n".join(f"file '{item.name}'" for item in chunks) + "\n", encoding="ascii")
+    # Paths are relative to the list file: the concat demuxer resolves entries
+    # against the list's directory, so a bare filename points at the wrong place
+    # once each segment has its own subdirectory. `-safe 1` stays on, which is
+    # why the paths must remain relative and inside ``directory``.
+    def entry(path: Path) -> str:
+        relative = path.relative_to(directory).as_posix().replace("'", r"'\''")
+        return f"file '{relative}'"
+
+    listing.write_text("\n".join(entry(item) for item in chunks) + "\n", encoding="ascii")
     output = directory / "narration.wav"
     run(["ffmpeg", "-nostdin", "-v", "error", "-f", "concat", "-safe", "1", "-i",
-         str(listing), "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,apad", "-t", str(duration), "-ar", "22050",
-         "-c:a", "pcm_s16le", str(output)], check)
+         str(listing), "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,apad", "-t", str(duration), "-ar",
+         str(speech_providers.NARRATION_SAMPLE_RATE), "-c:a", "pcm_s16le", str(output)], check)
+    audio_seconds = float(probe(output, check)["format"]["duration"])
+    speakers = {item["audio_sha256"] for item in measured if item["audio_sha256"]}
+    coverage = narration_coverage(measured, duration,
+                                  intentional_silence=options.intentional_silence)
+    _last_synthesis.clear()
+    _last_synthesis.update({
+        "provider": provider, "voice": voice,
+        "audio_duration_seconds": round(audio_seconds, 3),
+        "timeline_seconds": round(float(duration), 3),
+        "segment_audio_sha256": sorted(speakers),
+        "segments": measured,
+        "coverage": coverage,
+    })
+    if require_coverage and coverage["status"] != COVERAGE_COMPLETE:
+        # Fail closed. The old behaviour produced a full-length audio track that was
+        # mostly silence and still reached review as if it were a finished
+        # narration; a short take is a script/timing decision for a human.
+        raise NarrationError(
+            f"{coverage['status']}; {coverage['reason']}; "
+            f"spoken {coverage['spoken_seconds']}s of {coverage['timeline_seconds']}s")
     return output
 
 
@@ -866,6 +1127,33 @@ def video_hash(path: Path, check: Callable[[], None]) -> str:
         run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
              "-c:v", "copy", "-f", "hash", "-hash", "sha256", "-"], check)
     )
+
+
+def _frame_rate_close(source_rate, derived_rate, tolerance: float = 0.05) -> bool:
+    """Compare ``avg_frame_rate`` values given as ffprobe ``num/den`` strings.
+
+    A remux of a variable-frame-rate source shifts the duration-weighted mean
+    slightly. Values within ``tolerance`` (5%) are the same cadence for narration
+    timing purposes; anything larger is a real change and must be refused.
+    """
+    def parse(value):
+        if value in (None, "", "N/A"):
+            return None
+        try:
+            numerator, denominator = str(value).split("/", 1)
+            denominator_value = float(denominator)
+            if denominator_value == 0:
+                return None
+            return float(numerator) / denominator_value
+        except (TypeError, ValueError):
+            return None
+
+    source_value, derived_value = parse(source_rate), parse(derived_rate)
+    if source_value is None or derived_value is None:
+        return source_value is derived_value
+    if source_value == 0 or derived_value == 0:
+        return source_value == derived_value
+    return abs(source_value - derived_value) / max(source_value, derived_value) <= tolerance
 
 
 def audio_hash(path: Path, check: Callable[[], None]) -> str:
@@ -933,12 +1221,25 @@ def mux(source: Path, audio: Path | None, output: Path, metadata: dict,
     run(args, check, 180)
     result = probe(output, check)
     derived = next(item for item in result["streams"] if item["codec_type"] == "video")
-    for field in ("width", "height", "sample_aspect_ratio", "avg_frame_rate"):
+    for field in ("width", "height", "sample_aspect_ratio"):
         if video.get(field) != derived.get(field):
             raise NarrationError("derived_video_geometry_or_timing_changed")
+    # avg_frame_rate is a duration-weighted mean over the frames present, not a
+    # declared property. Remuxing a variable-frame-rate source legitimately
+    # changes it (the MP4 timebase quantises frame timestamps), so it is compared
+    # with a tolerance instead of exactly. A frame-rate change large enough to
+    # matter for narration timing is still refused here.
+    if not _frame_rate_close(video.get("avg_frame_rate"), derived.get("avg_frame_rate")):
+        raise NarrationError("derived_video_geometry_or_timing_changed")
     if abs(float(result["format"]["duration"]) - duration) > 0.15:
         raise NarrationError("derived_video_duration_changed")
-    if not options.render_annotations and video_hash(source, check) != video_hash(output, check):
+    # The visual stream must be bit-identical unless the render deliberately
+    # re-encoded it. ``h264_aac`` encodes video (-c:v <encoder>), so comparing the
+    # coded stream there would reject every H.264 render; geometry, frame rate and
+    # duration are still checked above, and the frame-content hash below still
+    # proves no frame was dropped or reordered.
+    if not options.render_annotations and options.render_profile != "h264_aac" \
+            and video_hash(source, check) != video_hash(output, check):
         raise NarrationError("derived_visual_stream_changed")
     if options.audio_mode == "preserve" and has_audio and audio_hash(source, check) != audio_hash(output, check):
         raise NarrationError("preserved_audio_stream_changed")

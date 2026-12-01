@@ -18,6 +18,8 @@ import type {
   NarrationSettings,
   TrainingProcedureStep,
   TrainingAgentStatus,
+  DeliverableList,
+  MediaAccessTicket,
 } from "./types";
 
 // Production reaches the private API only through nginx on the page's origin.
@@ -307,6 +309,86 @@ export class ApiClient {
   async cancelJob(id: string, token: string): Promise<VideoJob> {
     return this.request(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }, token);
   }
+
+  // --- Project deliverables ---------------------------------------------
+
+  async listDeliverables(projectId: string, token: string,
+    options: { limit?: number; offset?: number } = {}): Promise<DeliverableList> {
+    const query = new URLSearchParams();
+    if (options.limit !== undefined) query.set("limit", String(options.limit));
+    if (options.offset !== undefined) query.set("offset", String(options.offset));
+    const suffix = query.size ? `?${query}` : "";
+    const result = await this.request<DeliverableList>(
+      `/v1/projects/${encodeURIComponent(projectId)}/deliverables${suffix}`, {}, token);
+    if (result.project_id !== projectId) {
+      throw new ApiError("Deliverables response identity mismatch.", 409);
+    }
+    return result;
+  }
+
+  /**
+   * Mint a short-lived ticket a native <video>/<track> element can use.
+   * The session bearer itself is never placed in a URL or in storage.
+   */
+  async createMediaTicket(projectId: string, jobId: string, artifactId: string,
+    token: string): Promise<MediaAccessTicket> {
+    return this.request<MediaAccessTicket>(
+      `/v1/projects/${encodeURIComponent(projectId)}/deliverables/`
+      + `${encodeURIComponent(jobId)}/access-ticket/${encodeURIComponent(artifactId)}`,
+      { method: "POST" }, token);
+  }
+
+  /** Authenticated artifact download. Returns the bytes and the server filename. */
+  async downloadDeliverable(projectId: string, jobId: string, artifactId: string,
+    token: string): Promise<{ blob: Blob; filename: string }> {
+    return this.download(
+      `/v1/projects/${encodeURIComponent(projectId)}/deliverables/`
+      + `${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactId)}`,
+      token,
+    );
+  }
+
+  /** Authenticated ZIP package of one approved deliverable. */
+  async downloadDeliverablePackage(projectId: string, jobId: string,
+    token: string): Promise<{ blob: Blob; filename: string }> {
+    return this.download(
+      `/v1/projects/${encodeURIComponent(projectId)}/deliverables/`
+      + `${encodeURIComponent(jobId)}/package`,
+      token,
+    );
+  }
+
+  private async download(path: string, token: string): Promise<{ blob: Blob; filename: string }> {
+    const headers = new Headers();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    let response: Response;
+    try {
+      response = await this.fetcher(`${this.baseUrl}${path}`, {
+        cache: "no-store", credentials: "omit", redirect: "error", headers,
+      });
+    } catch {
+      throw new ApiError("Unable to reach the API. Check the API URL and connection.", 0);
+    }
+    if (!response.ok) {
+      const errorMessage = await this.readError(response);
+      if (response.status === 401) this.unauthorizedHandler?.(token);
+      throw new ApiError(errorMessage, response.status);
+    }
+    return {
+      blob: await response.blob(),
+      filename: filenameFromDisposition(response.headers.get("Content-Disposition")),
+    };
+  }
+}
+
+/** The server's ASCII Content-Disposition name, never a client-chosen path. */
+function filenameFromDisposition(value: string | null): string {
+  const match = value ? /filename="([^"]*)"/i.exec(value) : null;
+  // Strip any directory component first: a server-supplied name is data, never a
+  // path, and a browser must not be handed something like "../../evil.zip".
+  const leaf = (match?.[1] ?? "").replace(/\\/g, "/").split("/").pop() ?? "";
+  const candidate = leaf.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^\.+/, "");
+  return candidate ? candidate : "download";
 }
 
 export const api = new ApiClient();

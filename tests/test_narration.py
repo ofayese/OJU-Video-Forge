@@ -15,10 +15,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import api, narration, narration_jobs, training
+from app import api, narration, narration_jobs, speech_providers, training
 from app.auth import Actor, get_current_actor
 from app.config import Settings
 from app.core import (
+    Audit,
     Base,
     DispatchOutbox,
     Job,
@@ -61,7 +62,9 @@ def context(monkeypatch):
                     User(id="viewer", username="viewer", password_hash="unused"),
                     Project(id="project", owner="editor", name="Synthetic")])
         db.flush()
-        db.add_all([ProjectMembership(project_id="project", user_id="editor", role="editor"),
+        # The requesting fixture user owns this project, so the development
+        # self-review policy (owner-only) can apply to its script approvals.
+        db.add_all([ProjectMembership(project_id="project", user_id="editor", role="owner"),
                     ProjectMembership(project_id="project", user_id="viewer", role="viewer")])
         db.add(MediaAsset(id="source", project_id="project", filename="synthetic.mp4",
                           media_type="video/mp4", size_bytes=12, sha256="a" * 64,
@@ -69,6 +72,12 @@ def context(monkeypatch):
         db.commit()
     dispatches = []
     monkeypatch.setattr(api, "dispatch_outbox", lambda job_id: dispatches.append(job_id))
+    # The fixture's "editor" member also requested these synthetic narrations, so
+    # script approval runs under the explicit development self-review policy.
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(
+        app_env="development", dev_self_review_enabled=True,
+        dev_self_review_projects=["project"],
+    ))
     with TestClient(api.app) as client:
         yield client, sessions, dispatches
     api.app.dependency_overrides.clear()
@@ -174,6 +183,14 @@ def test_approval_is_revision_bound_and_edits_invalidate_it(context):
         first = db.query(NarrationRevision).filter_by(narration_id=narration_id, revision=1).one()
         assert first.approved_by == "editor"
         assert first.script[0]["text"] == "Synthetic blue screen."
+    # Separation of duties is explicit: the approval is recorded as a development
+    # self-review, not as an ordinary independent approval.
+    assert approved.json()["analysis"]["review_provenance"][-1]["policy"] == (
+        "development_self_review")
+    with sessions() as db:
+        row = db.get(Narration, narration_id)
+        actions = {item.action for item in db.query(Audit).filter_by(job_id=row.job_id)}
+        assert "script_approved:1:development_self_review" in actions
 
 
 def test_viewer_cannot_edit_approve_or_render_and_foreign_reader_is_denied(context):
@@ -351,13 +368,91 @@ def test_subprocess_cancellation_kills_and_reaps_tool(monkeypatch):
 
 
 def test_timing_overrun_requires_revision_instead_of_truncation(monkeypatch, tmp_path):
-    monkeypatch.setattr(narration.shutil, "which", lambda _name: "/usr/bin/espeak-ng")
-    monkeypatch.setattr(narration, "run", lambda *_args, **_kwargs: b"")
-    monkeypatch.setattr(narration, "probe", lambda *_args: {"format": {"duration": "3"}})
+    # Synthesis now goes through the provider catalog; resolution still requires
+    # the espeak runtime, so stub the runtime probe and the adapter itself.
+    monkeypatch.setattr(speech_providers.shutil, "which", lambda _name: "/usr/bin/espeak-ng")
+    monkeypatch.setattr(narration, "_segment_synthesizer", lambda: _fixed_duration_synthesizer(3.0))
     with pytest.raises(narration.NarrationError, match="timing_revision_required"):
         narration.synthesize(
             [{"id": "too-short", "start_ms": 0, "end_ms": 1000, "text": "A spoken sentence."}],
             tmp_path, narration.NarrationOptions(), 10, lambda: None)
+    measurements = narration.synthesis_measurements()
+    assert measurements["provider"] == "espeak_ng"
+    assert measurements["segments"][0]["segment_id"] == "too-short"
+    assert measurements["segments"][0]["audio_ms"] == 3000
+
+
+def test_empty_script_is_refused_before_any_provider_runs(monkeypatch, tmp_path):
+    monkeypatch.setattr(speech_providers.shutil, "which", lambda _name: "/usr/bin/espeak-ng")
+    with pytest.raises(narration.NarrationError, match="empty_script"):
+        narration.synthesize(
+            [{"id": "blank", "start_ms": 0, "end_ms": 1000, "text": "   "}],
+            tmp_path, narration.NarrationOptions(), 10, lambda: None)
+
+
+def _fixed_duration_synthesizer(seconds):
+    """Stand-in provider that writes a silent WAV of a fixed length."""
+    import math as _math
+    import struct as _struct
+
+    def synthesise(request, directory, _check):
+        rate = speech_providers.NARRATION_SAMPLE_RATE
+        frames = int(_math.ceil(seconds * rate))
+        path = Path(directory) / "speech.wav"
+        data = b"\x00\x00" * frames
+        header = (
+            b"RIFF" + _struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
+            + _struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data" + _struct.pack("<I", len(data))
+        )
+        path.write_bytes(header + data)
+        return speech_providers.SpeechResult(
+            path=path, duration_seconds=seconds, sample_rate=rate,
+            provenance={"provider": request.provider, "voice": request.voice,
+                        "audio_sha256": hashlib.sha256(path.read_bytes()).hexdigest()},
+        )
+
+    return synthesise
+
+
+@pytest.mark.skipif(not __import__("shutil").which("espeak-ng") or not __import__("shutil").which("ffmpeg"),
+                    reason="eSpeak NG and FFmpeg are provided by the worker image")
+def test_legacy_espeak_synthesis_contract_is_preserved(tmp_path):
+    """The long-standing default still produces one 22.05 kHz mono WAV.
+
+    The timing contract (620b15a) rejects a short take padded across a long
+    window as *unintended* silence. A creator who deliberately leaves the screen
+    silent declares it with ``intentional_silence``; that is the case exercised
+    here, so the historical container/codec/provenance contract is preserved
+    without restoring silent padding as a successful narration.
+    """
+    options = narration.NarrationOptions(intentional_silence=True)
+    script = [{"id": "s1", "start_ms": 0, "end_ms": 4000, "text": "Hello, Entra."}]
+    output = narration.synthesize(script, tmp_path, options, 4, lambda: None)
+    info = narration.probe(output, lambda: None)
+    audio = next(item for item in info["streams"] if item["codec_type"] == "audio")
+    assert audio["codec_name"] == "pcm_s16le"
+    assert int(audio["sample_rate"]) == speech_providers.NARRATION_SAMPLE_RATE
+    assert audio["channels"] == 1
+    assert abs(float(info["format"]["duration"]) - 4) <= 0.1
+    measurements = narration.synthesis_measurements()
+    assert measurements["provider"] == "espeak_ng" and measurements["voice"] == "en-us"
+    assert measurements["segments"][0]["audio_ms"] <= 4000
+
+
+@pytest.mark.skipif(not __import__("shutil").which("espeak-ng") or not __import__("shutil").which("ffmpeg"),
+                    reason="eSpeak NG and FFmpeg are provided by the worker image")
+def test_short_speech_without_intentional_silence_is_rejected(tmp_path):
+    """A short take in a long window is a script/timing defect, not a pad target.
+
+    Coverage validation stays enabled: the same short take that succeeds with
+    ``intentional_silence`` must fail closed with ``timing_revision_required``
+    when the silence was not declared.
+    """
+    options = narration.NarrationOptions()
+    script = [{"id": "s1", "start_ms": 0, "end_ms": 4000, "text": "Hello, Entra."}]
+    with pytest.raises(narration.NarrationError, match="timing_revision_required"):
+        narration.synthesize(script, tmp_path, options, 4, lambda: None)
 
 
 def test_script_can_be_corrected_after_failed_synthesis(context):
@@ -521,7 +616,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
                     "model_identifier": "test",
                     "model_digest": "a" * 64,
                     "endpoint_sha256": "b" * 64,
-                    "ollama_version": "synthetic",
+                    "ollama_version": "0.40.16",
                     "api_route": "/api/chat",
                     "thinking_requested": False,
                     "schema_validation_result": "passed",
@@ -531,7 +626,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
 
         def provenance(self):
             return {
-                "provider": "synthetic", "model": "test",
+                "provider": "ollama", "model": "test",
                 "model_digest": "a" * 64, "endpoint_sha256": "b" * 64,
             }
 
@@ -561,7 +656,7 @@ def test_silent_training_requires_evidence_review_before_script_or_audio(context
     drafted = client.get(base).json()
     assert drafted["stage"] == "awaiting_script_approval"
     assert drafted["script"][0]["text"] == "The menu is visible."
-    assert drafted["analysis"]["training_module"]["provider"]["provider"] == "synthetic"
+    assert drafted["analysis"]["training_module"]["provider"]["provider"] == "ollama"
     provenance = drafted["analysis"]["training_module"]["provenance"]
     assert provenance["review_status"] == "pending_human_review"
     assert provenance["source_video_sha256"] == source_hash
