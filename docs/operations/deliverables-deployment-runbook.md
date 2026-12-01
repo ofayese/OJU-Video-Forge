@@ -85,10 +85,10 @@ Get-FileHash .\video.mp4 -Algorithm SHA256
 # expected: 7527F2C64FDA1CD368845198047DB3D399BE3E3586539D13CB7DA82BEDC27D90
 ```
 
-6. **Download complete package (ZIP)**: confirm `video.mp4`, `narration.wav`,
+1. **Download complete package (ZIP)**: confirm `video.mp4`, `narration.wav`,
    `narration.srt`, `narration.vtt`, `provenance.json`, `manifest.json`, and that
    each entry hashes to the value in `manifest.json`.
-7. Confirm the contaminated narration `c597c93a-6e01-46b3-b30f-15351b482bd5`
+2. Confirm the contaminated narration `c597c93a-6e01-46b3-b30f-15351b482bd5`
    does **not** appear anywhere in the listing.
 
 ## 6. Rollback (no data migration to reverse)

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ApiClient } from "../api/client";
-import type { NarrationResult } from "../api/types";
-import { NarrationTimingPanel, NarrationWorkspace, narrationVideo, safeHref } from "./NarrationWorkspace";
+import type { NarrationResult, SpeechCatalog } from "../api/types";
+import { NarrationTimingPanel, NarrationWorkspace, SpeechVoiceSelector, narrationVideo, safeHref } from "./NarrationWorkspace";
 
 function result(stage = "awaiting_review"): NarrationResult {
   return {
@@ -137,5 +137,71 @@ describe("narration timing panel", () => {
 
   it("renders nothing without timing data", () => {
     expect(renderToStaticMarkup(<NarrationTimingPanel timing={null} />)).toBe("");
+  });
+});
+
+describe("speech voice selector", () => {
+  function catalog(overrides: Partial<SpeechCatalog> = {}): SpeechCatalog {
+    return {
+      schema_version: 1,
+      providers: [
+        {
+          id: "kokoro", label: "Kokoro-82M (local neural)", description: "local", kind: "local",
+          model: "hexgrad/Kokoro-82M", model_revision: "f3ff3571791e39611d31c381e3a41a3af07b4987",
+          license: "Apache-2.0", status: "ready", reason: "", audio_sample_rate: 22050,
+          voices: [
+            { id: "af_heart", label: "Kokoro af_heart", accent: "en-US", gender: "female", grade: "A", traits: [], presets: [] },
+            { id: "bf_emma", label: "Kokoro bf_emma", accent: "en-GB", gender: "female", grade: "B-", traits: [], presets: [] },
+          ],
+          supports_rate: true, rate_range: [100, 220], supports_expressiveness: false,
+          expressiveness_label: "", requires_consent_for_egress: false, admission: "none",
+        },
+        {
+          id: "chatterbox", label: "Chatterbox (local neural, GPU)", description: "", kind: "local",
+          model: "resemble-ai/chatterbox", model_revision: "", license: "MIT",
+          status: "unavailable", reason: "tts_chatterbox_runtime_missing", audio_sample_rate: 22050,
+          voices: [], supports_rate: true, rate_range: [100, 220], supports_expressiveness: true,
+          expressiveness_label: "Exaggeration", requires_consent_for_egress: false, admission: "gpu",
+        },
+        {
+          id: "espeak_ng", label: "eSpeak NG (legacy, basic quality)", description: "", kind: "local",
+          model: "espeak-ng", model_revision: "1.51", license: "GPL-3.0-or-later",
+          status: "ready", reason: "", audio_sample_rate: 22050,
+          voices: [
+            { id: "en-us", label: "English (US) - eSpeak NG", accent: "en-US", gender: "unknown", grade: "basic", traits: [], presets: [] },
+          ],
+          supports_rate: true, rate_range: [100, 220], supports_expressiveness: false,
+          expressiveness_label: "", requires_consent_for_egress: false, admission: "none",
+        },
+      ],
+      presets: [], default_provider: "kokoro", default_voice: "af_heart",
+      legacy_provider: "espeak_ng", warnings: ["chatterbox: tts_chatterbox_runtime_missing"],
+      catalog_sha256: "0".repeat(64),
+      ...overrides,
+    };
+  }
+
+  it("offers only ready providers and shows the selected provider's voices", () => {
+    const html = renderToStaticMarkup(<SpeechVoiceSelector catalog={catalog()}
+      settings={{ voice: "en-us", rate: 160, audio_mode: "replace", original_volume: 20,
+        narration_gain: 100, render_annotations: false, render_profile: "source_passthrough",
+        tts_provider: "kokoro", tts_voice: "af_heart" }}
+      onChange={() => undefined} />);
+    expect(html).toContain("Kokoro-82M (local neural)");
+    expect(html).toContain("eSpeak NG (legacy, basic quality)");
+    expect(html).not.toContain("Chatterbox (local neural, GPU)");
+    expect(html).toContain("Kokoro af_heart");
+    expect(html).toContain("Kokoro bf_emma");
+    expect(html).toContain("Apache-2.0");
+    expect(html).toContain("chatterbox: tts_chatterbox_runtime_missing");
+  });
+
+  it("falls back to the legacy espeak voices when no catalog is loaded", () => {
+    const html = renderToStaticMarkup(<SpeechVoiceSelector catalog={null}
+      settings={{ voice: "en-gb", rate: 160, audio_mode: "replace", original_volume: 20,
+        narration_gain: 100, render_annotations: false, render_profile: "source_passthrough" }}
+      onChange={() => undefined} />);
+    expect(html).toContain("English US");
+    expect(html).toContain("English UK");
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, NarrationTiming, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
+import type { MediaAsset, NarrationResult, NarrationSegment, NarrationSettings, NarrationTiming, SpeechCatalog, TrainingAgentStatus, TrainingProcedureStep } from "../api/types";
 
 const PROCESSING = new Set(["queued", "transcribing", "analyzing_scenes", "drafting_script",
   "synthesizing_audio", "mixing_audio", "verifying_artifact"]);
@@ -25,6 +25,9 @@ export function NarrationTimingPanel({ timing }: { timing?: NarrationTiming | nu
       <div><dt>Script estimate</dt><dd>{formatSeconds(timing.predicted_seconds)}</dd></div>
       <div><dt>Video length</dt><dd>{formatSeconds(timing.timeline_seconds)}</dd></div>
       <div><dt>Measured speech</dt><dd>{measured === null ? "not rendered yet" : formatSeconds(measured)}</dd></div>
+      {timing.measured && <div><dt>Engine</dt><dd>
+        {timing.measured.provider ?? "unknown"}{timing.measured.voice ? ` · ${timing.measured.voice}` : ""}
+      </dd></div>}
       {coverage && <div><dt>Coverage</dt>
         <dd>{Math.round(coverage.overall_coverage * 100)}% spoken · {formatSeconds(coverage.silent_seconds)} silent</dd>
       </div>}
@@ -46,6 +49,64 @@ function formatSeconds(value: number | null | undefined): string {
   const minutes = Math.floor(total / 60);
   const rest = total - minutes * 60;
   return minutes > 0 ? `${minutes}m ${rest.toFixed(1)}s` : `${rest.toFixed(1)}s`;
+}
+
+/**
+ * Voice selector driven by the server's resolved catalog.
+ *
+ * Only a provider the server reports as "ready" is selectable; an unavailable
+ * one is listed with its reason code so an operator knows what to provision
+ * instead of wondering where a voice went. With no catalog loaded the component
+ * falls back to the legacy espeak-ng voices, so an older API keeps working.
+ */
+export function SpeechVoiceSelector({ catalog, settings, onChange }: {
+  catalog: SpeechCatalog | null;
+  settings: NarrationSettings;
+  onChange: (patch: Partial<NarrationSettings>) => void;
+}) {
+  if (!catalog) {
+    return <label>Local voice<select value={settings.voice} onChange={(event) =>
+      onChange({ voice: event.target.value as NarrationSettings["voice"] })}>
+      <option value="en-us">English US · eSpeak NG</option>
+      <option value="en-gb">English UK · eSpeak NG</option>
+    </select></label>;
+  }
+  const provider = catalog.providers.find((item) => item.id === settings.tts_provider)
+    ?? catalog.providers.find((item) => item.id === catalog.default_provider);
+  const ready = catalog.providers.filter((item) => item.status === "ready");
+  const selectedVoice = provider?.voices.find((voice) => voice.id === settings.tts_voice);
+  return <div className="speech-selector">
+    <label>Speech engine<select value={provider?.id ?? ""} onChange={(event) => {
+      const next = catalog.providers.find((item) => item.id === event.target.value);
+      if (!next) return;
+      onChange({ tts_provider: next.id, tts_voice: next.voices[0]?.id ?? "",
+        tts_expressiveness: next.supports_expressiveness ? (settings.tts_expressiveness ?? 0.5) : null,
+        voice: next.id === "espeak_ng" && (next.voices[0]?.id === "en-gb" || next.voices[0]?.id === "en-us")
+          ? next.voices[0].id : settings.voice });
+    }}>
+      {ready.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+    </select></label>
+    {provider && <label>Voice<select value={settings.tts_voice ?? ""} onChange={(event) => {
+      onChange({ tts_voice: event.target.value,
+        voice: provider.id === "espeak_ng" && (event.target.value === "en-gb" || event.target.value === "en-us")
+          ? event.target.value : settings.voice });
+    }}>
+      {provider.voices.map((voice) => <option key={voice.id} value={voice.id}>
+        {voice.label}{voice.accent ? ` · ${voice.accent}` : ""}{voice.grade ? ` (grade ${voice.grade})` : ""}
+      </option>)}
+    </select></label>}
+    {provider && selectedVoice && <p className="fine-print">
+      {provider.model}{provider.model_revision ? ` @ ${provider.model_revision.slice(0, 12)}` : " (revision unrecorded)"}
+      {provider.license ? ` · ${provider.license}` : ""}
+      {provider.admission !== "none" ? ` · requires ${provider.admission} admission` : ""}
+    </p>}
+    {provider?.status === "unavailable" && <p role="alert" className="notice warning">
+      {provider.label} is not available on this worker: {provider.reason}.
+    </p>}
+    {catalog.warnings.length > 0 && <ul className="fine-print">
+      {catalog.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+    </ul>}
+  </div>;
 }
 
 export function safeHref(url: string | undefined, trustedOrigin: string | undefined): string | undefined {
@@ -108,6 +169,9 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
     render_annotations: false,
     render_profile: "source_passthrough",
   });
+  // Resolved speech catalog. Null until loaded; when null the selector keeps the
+  // legacy espeak-only behaviour so the screen still works on an old worker.
+  const [speech, setSpeech] = useState<SpeechCatalog | null>(null);
   const epoch = useRef(0);
   const locked = useRef(false);
   const pendingStart = useRef<{ payload: string; key: string } | null>(null);
@@ -127,6 +191,29 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
     epoch.current++;
     for (const url of urls.current) URL.revokeObjectURL(url);
   }, []);
+  // Load the catalog once and pre-select its resolved default, so a provisioned
+  // neural voice is offered - and a missing one is listed with its reason
+  // instead of being silently absent.
+  useEffect(() => {
+    let active = true;
+    void api.speechCatalog(token).then((catalog) => {
+      if (!active) return;
+      setSpeech(catalog);
+      if (!catalog.default_provider) return;
+      setSettings((current) => ({
+        ...current,
+        tts_provider: catalog.default_provider,
+        tts_voice: catalog.default_voice,
+        voice: catalog.default_provider === "espeak_ng" &&
+          (catalog.default_voice === "en-gb" || catalog.default_voice === "en-us")
+          ? catalog.default_voice : current.voice,
+      }));
+    }).catch(() => {
+      // The catalog is an enhancement; a failure leaves the legacy selector.
+      if (active) setSpeech(null);
+    });
+    return () => { active = false; };
+  }, [token]);
   function accept(result: NarrationResult) {
     if (result.project_id !== projectId || result.media_id !== sourceId) {
       throw new Error("Narration response does not belong to the selected source/project.");
@@ -533,10 +620,8 @@ export function NarrationWorkspace({ projectId, token, media, onActivate, narrat
           {row.options.workflow === "silent_training" ? "Approve training draft and script" : "Approve complete script"}</button>
         <button disabled={dirty || row.stage !== "awaiting_script_approval"} onClick={() =>
           void action(() => api.approveNarration(projectId, row.id, row.revision, "rejected", token))}>Reject script</button>
-        <label>Local voice<select value={settings.voice} onChange={(event) =>
-          setSettings({ ...settings, voice: event.target.value as NarrationSettings["voice"] })}>
-          <option value="en-us">English US · eSpeak NG</option><option value="en-gb">English UK · eSpeak NG</option>
-        </select></label>
+        <SpeechVoiceSelector catalog={speech} settings={settings}
+          onChange={(patch) => setSettings({ ...settings, ...patch })} />
         <label>Words/minute<input type="number" min={100} max={220} value={settings.rate}
           onChange={(event) => setSettings({ ...settings, rate: Number(event.target.value) })} /></label>
         <button disabled={dirty || !["awaiting_script_approval", "script_approved"].includes(row.stage)}

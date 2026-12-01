@@ -1,0 +1,63 @@
+# PROJECT DELIVERABLES — targeted deployment overlay (2026-11-29, commit e9d3b31)
+#
+# Replaces the rejected compose.deploy-deliverables-4002853.yaml, whose API image
+# (sha256:444b23d0…96d2a0) was built from the mixed development worktree and
+# contained the uncommitted natural-TTS change. That file is retained as history
+# and must never be deployed.
+#
+# ISO-REPLICA PRINCIPLE
+# ---------------------
+# The running api and frontend containers were NOT created from the documented
+# `compose.yaml + compose.gpu.yaml` pair. Their Compose labels record the actual
+# file set, and an `up` computes a config hash from the file list it is given.
+# Deploying with a different file list would itself be an unapproved configuration
+# change (drift), even if nothing visible changed. This overlay therefore:
+#
+#   1. restates every api/frontend property the live containers have that the
+#      `compose.yaml + compose.gpu.yaml` render does NOT reproduce, and
+#   2. adds ONLY the approved delta: the new api image, the new frontend image,
+#      and the DELIVERY_TICKET_KEY env var.
+#
+# Restated (from the live container configuration, not re-designed):
+#   api.APP_ENV=development                         (live api env)
+#   api.DEV_SELF_REVIEW_ENABLED/PROJECTS            (pinned corrected-narration overlay)
+#   api.NARRATION_VISION_*                          (compose.ollama.yaml)
+#   api publish 127.0.0.1:8000:8000                 (compose.dev.yaml port)
+#   api networks [backend, control, agent-inference] (compose.ollama.yaml)
+#
+# NOT restated, deliberately (verified absent on the live api container):
+#   compose.dev.yaml's frontend build target `dev` + source bind mounts. The live
+#   frontend is already the production nginx image with no volumes; restating the
+#   dev target would regress it to Vite. The frontend therefore keeps the
+#   `compose.yaml` definition unchanged apart from its image.
+#
+# Used with:
+#   docker compose --env-file .env -f compose.yaml -f compose.gpu.yaml \
+#     -f "<this file>" up -d --no-deps --no-build --force-recreate api frontend
+#
+# Candidate identities (verified 2026-11-29; contents, not labels):
+#   api      = oju-video-forge-api@sha256:6c621a3251033305e58ff783fbc47d8994c112e44251af42ee348e2f076a979f
+#              built from isolated worktree @ e9d3b315d923c12152c1b5e8cac5d52722c58c3d
+#              OCI revision label = e9d3b315d923c12152c1b5e8cac5d52722c58c3d
+#   frontend = oju-video-forge-frontend@sha256:a4d272dcb40dbce1ee3171855d9a1cb34c3f2f15b3273da4ce9f7b8c047dd0ee
+#              built from 4002853; nginx.conf + deliverables bundle verified
+
+services:
+  api:
+    image: oju-video-forge-api@sha256:6c621a3251033305e58ff783fbc47d8994c112e44251af42ee348e2f076a979f
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [backend, control, agent-inference]
+    environment:
+      # --- exact replica of the live api environment -----------------------
+      APP_ENV: development
+      DEV_SELF_REVIEW_ENABLED: "true"
+      DEV_SELF_REVIEW_PROJECTS: fa2300f6-2704-4d9b-9c6d-4e6f390261a3
+      NARRATION_VISION_URL: ${NARRATION_VISION_URL:-}
+      NARRATION_VISION_MODEL: ${NARRATION_VISION_MODEL:-}
+      NARRATION_VISION_MODEL_DIGEST: ${NARRATION_VISION_MODEL_DIGEST:-}
+      # --- the only new key (value comes from .env; never committed) -------
+      DELIVERY_TICKET_KEY: ${DELIVERY_TICKET_KEY:?Set DELIVERY_TICKET_KEY in .env}
+
+  frontend:
+    image: oju-video-forge-frontend@sha256:a4d272dcb40dbce1ee3171855d9a1cb34c3f2f15b3273da4ce9f7b8c047dd0ee
