@@ -93,7 +93,7 @@ def inspect(name):
         version = reader.u32()
         tensor_count = reader.u64()
         kv_count = reader.u64()
-        print(f"magic         : GGUF")
+        print("magic         : GGUF")
         print(f"version       : {version}")
         print(f"tensor_count  : {tensor_count}")
         print(f"kv_count      : {kv_count}")
