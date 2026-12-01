@@ -1,0 +1,81 @@
+{
+  "total_high_findings": 61,
+  "total_unique_cves": 19,
+  "resolvable_by_supported_updates_today": 0,
+  "resolvable_by_safe_package_removal": 15,
+  "remaining_after_best_supported_remediation": 46,
+  "options": [
+    {
+      "id": "O1",
+      "option": "Official Trixie security updates as published today",
+      "supported": true,
+      "resolves": 0,
+      "impact": "None; rebuild and redeploy.",
+      "why": "No affected package has a trixie-security candidate. Verified by refreshing trixie-security inside the image: apt offers the same installed version.",
+      "verdict": "AVAILABLE BUT RESOLVES NOTHING TODAY"
+    },
+    {
+      "id": "O2",
+      "option": "Next Trixie point release",
+      "supported": true,
+      "resolves": null,
+      "impact": "Base image refresh; no application change.",
+      "why": "Debian marks 6 of the 60 as fixable 'in the next update' or 'in a point release' (expat x2, openssl x2, acl, perl). The remaining 54 are flagged for trixie with no scheduled point release. Cannot be counted as available until the release ships.",
+      "verdict": "SCHEDULED FOR A SUBSET ONLY"
+    },
+    {
+      "id": "O3",
+      "option": "Trixie backports",
+      "supported": true,
+      "resolves": 0,
+      "impact": "None, if it were available.",
+      "why": "Added trixie-backports and refreshed: every affected package still offers only the installed trixie version. No backport exists for any of the 61.",
+      "verdict": "NOT AVAILABLE"
+    },
+    {
+      "id": "O4",
+      "option": "Newer stable base (trixie -> forky/sid)",
+      "supported": false,
+      "resolves": 0,
+      "impact": "Unsupported; forky is testing, not a stable release.",
+      "why": "There is no newer *stable* Debian release than trixie. Moving to forky/sid is running an unstable distribution in production, which the brief forbids.",
+      "verdict": "NOT AVAILABLE (no newer stable exists)"
+    },
+    {
+      "id": "O5",
+      "option": "Return to the bookworm base",
+      "supported": true,
+      "resolves": 3,
+      "impact": "NEGATIVE NET: removes 3 util-linux findings but the bookworm base carries 102 HIGH/CRITICAL findings vs 55 in trixie (e.g. krb5 arrives with bookworm's ffmpeg).",
+      "why": "The vulnerable util-linux code was introduced in v2.39, after bookworm. An older base avoids 3 CVEs and reintroduces many more.",
+      "verdict": "REJECTED (measurably worse)"
+    },
+    {
+      "id": "O6",
+      "option": "Remove unnecessary vulnerable runtime packages",
+      "supported": true,
+      "resolves": 15,
+      "impact": "61 -> 46 findings. Worker verified functional after removal (imports, ffmpeg, espeak, soundfile, ssl, expat). No effect on the other packages.",
+      "why": "Purging login, libsmartcols1, liblastlog2-2, libx11-data and openssl-provider-legacy removes 15 rows. libsndfile1, ncurses-bin, perl-base, libx11-6/xcb1, openssl and libsqlite3-0 are NOT safely removable (see blockers).",
+      "verdict": "PARTIALLY AVAILABLE"
+    },
+    {
+      "id": "O7",
+      "option": "Rebuild an affected dependency from source with Debian's patch",
+      "supported": true,
+      "resolves": 0,
+      "impact": "Per-package rebuild; high maintenance and provenance cost.",
+      "why": "Technically possible for expat/sqlite, but it defeats the purpose of a supported base image and is not justified for code paths the worker does not exercise with untrusted input. Recorded as an option, not recommended.",
+      "verdict": "TECHNICALLY POSSIBLE, NOT JUSTIFIED"
+    },
+    {
+      "id": "O8",
+      "option": "Mix sid/forky packages into the trixie image",
+      "supported": false,
+      "resolves": 60,
+      "impact": "Unsupported ABI/ dependency churn across the whole base.",
+      "why": "Explicitly excluded by the brief. A sid package on trixie libs is not a tested configuration.",
+      "verdict": "FORBIDDEN"
+    }
+  ]
+}

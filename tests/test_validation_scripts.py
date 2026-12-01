@@ -16,6 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="Bash is required to exercise the lifecycle helper")
 @pytest.mark.skipif(os.name == "nt", reason="bash not available on Windows")
+@pytest.mark.parametrize(("environment", "narration", "project", "expect_narration"), [
+    ("application", False, "oju-video-forge", False),
+    ("application", True, "oju-video-forge", True),
+    # The narration overlay is supported for acceptance as well as application
+    # (scripts/forge.sh); acceptance simply requires its own private env file.
+    ("acceptance", True, "oju-video-forge-acceptance", True),
 @pytest.mark.parametrize(("environment", "narration", "expected"), [
     ("application", False, 0),
     ("application", True, 0),
@@ -30,6 +36,8 @@ def test_forge_bash_selects_narration_overlay(tmp_path, environment, narration, 
     # rejects two environments that share one database secret.
     (tmp_path / ".env").write_text(f"DB_PASSWORD={'a' * 40}\n", encoding="utf-8")
     (tmp_path / ".env.acceptance.local").write_text(f"DB_PASSWORD={'b' * 40}\n", encoding="utf-8")
+    (tmp_path / ".env").write_text(f"DB_PASSWORD={'x' * 40}\n", encoding="utf-8")
+    (tmp_path / ".env.acceptance.local").write_text(f"DB_PASSWORD={'y' * 40}\n", encoding="utf-8")
     (tmp_path / ".env.integration.local").write_text(f"DB_PASSWORD={'z' * 40}\n", encoding="utf-8")
     docker = tmp_path / "docker"
     docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
@@ -77,6 +85,13 @@ def test_forge_bash_rejects_missing_private_env(tmp_path):
                             encoding="utf-8", errors="replace")
     assert result.returncode == 1
     assert "Private environment file is missing." in result.stderr
+    assert result.returncode == expected
+    if expected == 0:
+        assert ("compose.narration.yaml" in result.stdout) is narration
+        project = "oju-video-forge" if environment == "application" else f"oju-video-forge-{environment}"
+        assert result.stdout.splitlines()[1:3] == ["--project-name", project]
+    else:
+        assert "The narration overlay is supported only for application and acceptance." in result.stderr
 
 
 def test_customization_validation_rejects_list_apply_to(tmp_path, monkeypatch):
