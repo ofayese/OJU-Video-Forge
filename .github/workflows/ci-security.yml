@@ -169,17 +169,27 @@ jobs:
           revision = (((meta.get("ImageConfig") or {}).get("config") or {})
                       .get("Labels") or {}).get("org.opencontainers.image.revision")
           expected = os.environ["EXPECTED_REVISION"]
+          # Trivy emits ImageConfig.rootfs.diff_ids (lowercase, OCI spelling);
+          # some versions also expose RootFS.Layers. Accept either, because the
+          # gate needs a non-empty layer set to bind image content.
+          image_config = meta.get("ImageConfig") or {}
+          layers = ((image_config.get("rootfs") or {}).get("diff_ids")
+                    or (image_config.get("RootFS") or {}).get("Layers")
+                    or [])
           print(f"scanned ImageID : {meta.get('ImageID')}")
           print(f"OCI revision    : {revision!r}")
           print(f"expected        : {expected!r}")
-          print(f"layers          : {len(((meta.get('ImageConfig') or {}).get('RootFS') or {}).get('Layers') or [])}")
+          print(f"layers          : {len(layers)}")
           if revision != expected:
               print("FAIL: the scanned image does not carry the expected OCI "
                     "revision; it is not the image built from this commit.", file=sys.stderr)
               sys.exit(1)
+          if not layers:
+              print("FAIL: the scan carries no layer digests, so the image "
+                    "content cannot be bound. Refusing to emit empty evidence.",
+                    file=sys.stderr)
+              sys.exit(1)
           # Persist the content identity the gate will bind to.
-          layers = (((meta.get("ImageConfig") or {}).get("RootFS") or {})
-                    .get("Layers") or [])
           with open(os.path.join(os.environ["RUNNER_TEMP"], "narration-layers.json"),
                     "w", encoding="utf-8") as handle:
               json.dump(layers, handle)
