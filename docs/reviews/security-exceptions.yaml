@@ -1,0 +1,447 @@
+# PROPOSED SECURITY EXCEPTION - NOT ACTIVE.
+# Owner approval is REQUIRED before this file is honored by CI.
+# The HIGH/CRITICAL gate remains BLOCKING until a separate security-policy
+# change is explicitly approved. This file grants nothing on its own.
+proposed:
+  image: "sha256:8e08226350e9dd0e4a8799d13ae09475d050f6d4b6cc1b4854672dcdca92a39a"
+  oci_revision: "584672ba0acee4a90ceb74681bc44d3dbe1e4d68"
+  # 30-day maximum window from 2026-12-01; hard expiry.
+  expires: "2026-12-31T23:59:59Z"
+  # Owner must set this to an issue/PR reference. null = NOT approved.
+  owner_approval_ref: null
+  status: proposed
+  # Immediate expiration triggers (any one voids the whole exception):
+  expiration_triggers:
+    - material image change (digest != image above)
+    - newly available upstream fix (FixedVersion becomes non-empty)
+    - newly exploitable condition (network enabled, soundfile.read added,
+      FTS5/session use, QUIC/TLS enabled, or capability/privilege change)
+    - owner revocation
+  findings:
+    - cve: "CVE-2026-37555"
+      component: "libsndfile1"
+      installed: "1.2.2-2+deb13u1"
+      fix_available: false
+      reachability: linked-untrusted-path-not-exercised
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-119373"
+      component: "libsqlite3-0"
+      installed: "3.46.1-7+deb13u2"
+      fix_available: false
+      reachability: linked-untrusted-path-not-exercised
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-119374"
+      component: "libsqlite3-0"
+      installed: "3.46.1-7+deb13u2"
+      fix_available: false
+      reachability: linked-untrusted-path-not-exercised
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-119379"
+      component: "libsqlite3-0"
+      installed: "3.46.1-7+deb13u2"
+      fix_available: false
+      reachability: linked-untrusted-path-not-exercised
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-107494"
+      component: "libssl3t64"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-124709"
+      component: "libssl3t64"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-107494"
+      component: "openssl"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-124709"
+      component: "openssl"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-107494"
+      component: "openssl-provider-legacy"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-124709"
+      component: "openssl-provider-legacy"
+      installed: "3.5.9-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: true
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "bsdutils"
+      installed: "1:2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "bsdutils"
+      installed: "1:2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "bsdutils"
+      installed: "1:2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "bsdutils"
+      installed: "1:2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-54369"
+      component: "libacl1"
+      installed: "2.3.2-2+b1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "libblkid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "libblkid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "libblkid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "libblkid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-113351"
+      component: "libexpat1"
+      installed: "2.9.0-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-115506"
+      component: "libexpat1"
+      installed: "2.9.0-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-117610"
+      component: "libexpat1"
+      installed: "2.9.0-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-118370"
+      component: "libexpat1"
+      installed: "2.9.0-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "liblastlog2-2"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "liblastlog2-2"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "liblastlog2-2"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "liblastlog2-2"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "libmount1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "libmount1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "libmount1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "libmount1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2025-69720"
+      component: "libncursesw6"
+      installed: "6.5+20250216-2"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "libsmartcols1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "libsmartcols1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "libsmartcols1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "libsmartcols1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-16742"
+      component: "libsystemd0"
+      installed: "257.13-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2025-69720"
+      component: "libtinfo6"
+      installed: "6.5+20250216-2"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-16742"
+      component: "libudev1"
+      installed: "257.13-1~deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "libuuid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "libuuid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "libuuid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "libuuid1"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-88806"
+      component: "libx11-6"
+      installed: "2:1.8.12-1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-88806"
+      component: "libx11-data"
+      installed: "2:1.8.12-1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-88806"
+      component: "libx11-xcb1"
+      installed: "2:1.8.12-1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "login"
+      installed: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "login"
+      installed: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "login"
+      installed: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "login"
+      installed: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "mount"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "mount"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "mount"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "mount"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2025-69720"
+      component: "ncurses-base"
+      installed: "6.5+20250216-2"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2025-69720"
+      component: "ncurses-bin"
+      installed: "6.5+20250216-2"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-9538"
+      component: "perl-base"
+      installed: "5.40.1-6+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-76642"
+      component: "util-linux"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78408"
+      component: "util-linux"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78409"
+      component: "util-linux"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls
+    - cve: "CVE-2026-78410"
+      component: "util-linux"
+      installed: "2.41.5-0+deb13u1"
+      fix_available: false
+      reachability: not-reached
+      narration_active: false
+      disposition: accept-with-controls

@@ -1,0 +1,1168 @@
+{
+  "image": "sha256:8e08226350e9dd0e4a8799d13ae09475d050f6d4b6cc1b4854672dcdca92a39a",
+  "oci_revision": "584672ba0acee4a90ceb74681bc44d3dbe1e4d68",
+  "scanner": "trivy 0.76.2",
+  "severity": "HIGH",
+  "count": 61,
+  "findings": [
+    {
+      "cve": "CVE-2026-37555",
+      "component": "libsndfile1",
+      "installed": "1.2.2-2+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": true,
+      "title": "libsndfile: integer overflow in ima_reader_init()",
+      "description": "An issue was discovered in libsndfile 1.2.2 IMA ADPCM codec. The AIFF code path (line 241) was fixed with (sf_count_t) cast, but the WAV code path (line 235) and close path (line 167) were not. When samplesperblock (int) * blocks (int) exceeds INT_MAX, the 32-bit multiplication overflows before being assigned to sf.frames (sf_count_t/int64). With samplesperblock=50000 and blocks=50000, the product",
+      "severity": "HIGH",
+      "published": "2026-04-29T16:16:23.41Z",
+      "last_modified": "2026-11-11T21:10:00.2Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:19559",
+        "https://access.redhat.com/errata/RHSA-2026:19560",
+        "https://access.redhat.com/errata/RHSA-2026:19610"
+      ]
+    },
+    {
+      "cve": "CVE-2026-119373",
+      "component": "libsqlite3-0",
+      "installed": "3.46.1-7+deb13u2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": true,
+      "title": "sqlite: sqlite: Denial of service via heap-based buffer overflow in FTS5",
+      "description": "SQLite before 3.54.0 built with FTS5 contains a heap buffer overflow in fts5MergeRowidLists() that undersizes the output buffer when merging detail=none prefix doclists. Attackers who can populate a detail=none FTS5 table with negative rowids and run a prefix MATCH query can write past the allocation, corrupting heap memory and crashing the process.",
+      "severity": "HIGH",
+      "published": "2026-10-30T12:16:36.027Z",
+      "last_modified": "2026-11-05T21:18:41.047Z",
+      "references": [
+        "https://abraxaslabs.tech/research/sqlite-fts5-rowidmerge",
+        "https://access.redhat.com/errata/RHSA-2026:96226",
+        "https://access.redhat.com/security/cve/CVE-2026-119373"
+      ]
+    },
+    {
+      "cve": "CVE-2026-119374",
+      "component": "libsqlite3-0",
+      "installed": "3.46.1-7+deb13u2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": true,
+      "title": "sqlite: sqlite: Arbitrary code execution via corrupted FTS5 index",
+      "description": "SQLite before 3.54.0 built with FTS5 contains a heap buffer overflow in fts5DoSecureDelete() that allows attackers to write past the leaf page buffer via crafted footer key offsets. Attackers can supply a database file with a corrupted FTS5 index that, when deleted from with secure-delete enabled, corrupts heap memory and crashes the application.",
+      "severity": "HIGH",
+      "published": "2026-10-30T12:16:36.187Z",
+      "last_modified": "2026-11-03T16:09:06.143Z",
+      "references": [
+        "https://abraxaslabs.tech/research/sqlite-fts5-securedel",
+        "https://access.redhat.com/errata/RHSA-2026:96226",
+        "https://access.redhat.com/security/cve/CVE-2026-119374"
+      ]
+    },
+    {
+      "cve": "CVE-2026-119379",
+      "component": "libsqlite3-0",
+      "installed": "3.46.1-7+deb13u2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": true,
+      "title": "sqlite: sqlite: Arbitrary code execution via crafted session changesets",
+      "description": "SQLite before 3.54.0 built with the session extension contains a heap buffer overflow vulnerability in sqlite3changeset_apply() that allows attackers to corrupt heap memory by supplying crafted changesets. Attackers can repeat a table name in a second changeset block with a larger column count, causing sessionUpdateFind() to memset past the undersized aUpdateMask allocation.",
+      "severity": "HIGH",
+      "published": "2026-10-30T12:16:36.967Z",
+      "last_modified": "2026-11-03T15:38:24.827Z",
+      "references": [
+        "https://abraxaslabs.tech/research/sqlite-session-ncol",
+        "https://access.redhat.com/errata/RHSA-2026:96226",
+        "https://access.redhat.com/security/cve/CVE-2026-119379"
+      ]
+    },
+    {
+      "cve": "CVE-2026-107494",
+      "component": "libssl3t64",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: OpenSSL: Denial of Service via unbounded QUIC frame queueing",
+      "description": "Issue summary: The QUIC stack queues a RETIRE_CONNECTION_ID frame also for\nretransmitted NEW_CONNECTION_ID frames. This allows a remote malicious\nQUIC stack to queue an unlimited number of RETIRE_CONNECTION_ID frames.\n\nImpact summary: A malicious remote QUIC peer can trigger an out-of-memory\ncondition causing a Denial of Service.\n\nCWE: CWE-770: Allocation of Resources Without Limits or Throttling\n",
+      "severity": "HIGH",
+      "published": "2026-11-18T12:17:01.347Z",
+      "last_modified": "2026-11-24T12:17:15.133Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-107494",
+        "https://github.com/openssl/openssl/commit/734c6cd7444bdbf589bfec917e47598c1b21ddd3",
+        "https://github.com/openssl/openssl/commit/c94e74a0d6273109ac86ad98ce42354c60499d1d"
+      ]
+    },
+    {
+      "cve": "CVE-2026-124709",
+      "component": "libssl3t64",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: openssl: Denial of Service via memory leak in QUIC stream handling",
+      "description": "Issue summary: A QUIC server that rejects a stream opened by the peer may\nretain that stream's state for the lifetime of the connection if the peer\nresets the stream before the rejection is signalled, even though the peer's\nstream credit is returned.\n\nImpact summary: A remote client that completes a QUIC handshake can repeatedly\nopen and reset streams, causing server memory to grow without bound u",
+      "severity": "HIGH",
+      "published": "2026-11-17T09:17:27.227Z",
+      "last_modified": "2026-11-17T22:17:22.377Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-124709",
+        "https://github.com/openssl/openssl/commit/22291a6af12f158fbb13bfbd572a33dbdbf290d2",
+        "https://github.com/openssl/openssl/commit/ead311df1037e7994a6d86c7e862d71ad59c52c7"
+      ]
+    },
+    {
+      "cve": "CVE-2026-107494",
+      "component": "openssl",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: OpenSSL: Denial of Service via unbounded QUIC frame queueing",
+      "description": "Issue summary: The QUIC stack queues a RETIRE_CONNECTION_ID frame also for\nretransmitted NEW_CONNECTION_ID frames. This allows a remote malicious\nQUIC stack to queue an unlimited number of RETIRE_CONNECTION_ID frames.\n\nImpact summary: A malicious remote QUIC peer can trigger an out-of-memory\ncondition causing a Denial of Service.\n\nCWE: CWE-770: Allocation of Resources Without Limits or Throttling\n",
+      "severity": "HIGH",
+      "published": "2026-11-18T12:17:01.347Z",
+      "last_modified": "2026-11-24T12:17:15.133Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-107494",
+        "https://github.com/openssl/openssl/commit/734c6cd7444bdbf589bfec917e47598c1b21ddd3",
+        "https://github.com/openssl/openssl/commit/c94e74a0d6273109ac86ad98ce42354c60499d1d"
+      ]
+    },
+    {
+      "cve": "CVE-2026-124709",
+      "component": "openssl",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: openssl: Denial of Service via memory leak in QUIC stream handling",
+      "description": "Issue summary: A QUIC server that rejects a stream opened by the peer may\nretain that stream's state for the lifetime of the connection if the peer\nresets the stream before the rejection is signalled, even though the peer's\nstream credit is returned.\n\nImpact summary: A remote client that completes a QUIC handshake can repeatedly\nopen and reset streams, causing server memory to grow without bound u",
+      "severity": "HIGH",
+      "published": "2026-11-17T09:17:27.227Z",
+      "last_modified": "2026-11-17T22:17:22.377Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-124709",
+        "https://github.com/openssl/openssl/commit/22291a6af12f158fbb13bfbd572a33dbdbf290d2",
+        "https://github.com/openssl/openssl/commit/ead311df1037e7994a6d86c7e862d71ad59c52c7"
+      ]
+    },
+    {
+      "cve": "CVE-2026-107494",
+      "component": "openssl-provider-legacy",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: OpenSSL: Denial of Service via unbounded QUIC frame queueing",
+      "description": "Issue summary: The QUIC stack queues a RETIRE_CONNECTION_ID frame also for\nretransmitted NEW_CONNECTION_ID frames. This allows a remote malicious\nQUIC stack to queue an unlimited number of RETIRE_CONNECTION_ID frames.\n\nImpact summary: A malicious remote QUIC peer can trigger an out-of-memory\ncondition causing a Denial of Service.\n\nCWE: CWE-770: Allocation of Resources Without Limits or Throttling\n",
+      "severity": "HIGH",
+      "published": "2026-11-18T12:17:01.347Z",
+      "last_modified": "2026-11-24T12:17:15.133Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-107494",
+        "https://github.com/openssl/openssl/commit/734c6cd7444bdbf589bfec917e47598c1b21ddd3",
+        "https://github.com/openssl/openssl/commit/c94e74a0d6273109ac86ad98ce42354c60499d1d"
+      ]
+    },
+    {
+      "cve": "CVE-2026-124709",
+      "component": "openssl-provider-legacy",
+      "installed": "3.5.9-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": true,
+      "processes_untrusted_input": false,
+      "title": "openssl: openssl: Denial of Service via memory leak in QUIC stream handling",
+      "description": "Issue summary: A QUIC server that rejects a stream opened by the peer may\nretain that stream's state for the lifetime of the connection if the peer\nresets the stream before the rejection is signalled, even though the peer's\nstream credit is returned.\n\nImpact summary: A remote client that completes a QUIC handshake can repeatedly\nopen and reset streams, causing server memory to grow without bound u",
+      "severity": "HIGH",
+      "published": "2026-11-17T09:17:27.227Z",
+      "last_modified": "2026-11-17T22:17:22.377Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-124709",
+        "https://github.com/openssl/openssl/commit/22291a6af12f158fbb13bfbd572a33dbdbf290d2",
+        "https://github.com/openssl/openssl/commit/ead311df1037e7994a6d86c7e862d71ad59c52c7"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "bsdutils",
+      "installed": "1:2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "bsdutils",
+      "installed": "1:2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "bsdutils",
+      "installed": "1:2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "bsdutils",
+      "installed": "1:2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-54369",
+      "component": "libacl1",
+      "installed": "2.3.2-2+b1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "acl: Symlink traversal privilege escalation via libacl functions",
+      "description": "acl before version 2.4.0 contains a symlink traversal vulnerability in the libacl pathname-based functions acl_get_file(), acl_set_file(), acl_extended_file(), and acl_delete_def_file() that allows local attackers to escalate privileges by replacing any pathname component with a symbolic link. Attackers who control any component of a pathname processed by a privileged caller can redirect ACL read ",
+      "severity": "HIGH",
+      "published": "2026-06-29T14:16:57.487Z",
+      "last_modified": "2026-10-25T21:10:00.77Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:34351",
+        "https://access.redhat.com/errata/RHSA-2026:42736",
+        "https://access.redhat.com/errata/RHSA-2026:42739"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "libblkid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "libblkid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "libblkid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "libblkid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-113351",
+      "component": "libexpat1",
+      "installed": "2.9.0-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "expat: expat: Denial of Service via improper memory tracking in XML_ParserReset",
+      "description": "libexpat 2.7.2 through 2.9.0 contains a denial of service vulnerability because XML_ParserReset zeroes the direct byte count but never offsets tracked heap allocations. Attackers can submit a large XML document so later documents on the same reset parser fail with XML_ERROR_NO_MEMORY until it is recreated.",
+      "severity": "HIGH",
+      "published": "2026-10-20T11:17:19.363Z",
+      "last_modified": "2026-11-03T21:26:47.25Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:100679",
+        "https://access.redhat.com/security/cve/CVE-2026-113351",
+        "https://advisory.echohq.com/cve/cve-2026-113351"
+      ]
+    },
+    {
+      "cve": "CVE-2026-115506",
+      "component": "libexpat1",
+      "installed": "2.9.0-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "expat: expat: Denial of Service via delayed entity amplification detection",
+      "description": "libexpat through 2.9.0 contains a denial of service vulnerability because billion laughs protection in accountingDiffTolerated() in xmlparse.c detects entity amplification too late. Attackers can supply a moderately sized XML document with a large DTD and nested entity expansions to consume tens of seconds of CPU per parse.",
+      "severity": "HIGH",
+      "published": "2026-10-22T20:17:06.62Z",
+      "last_modified": "2026-11-02T18:27:06.127Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:100679",
+        "https://access.redhat.com/security/cve/CVE-2026-115506",
+        "https://bugzilla.redhat.com/2556110"
+      ]
+    },
+    {
+      "cve": "CVE-2026-117610",
+      "component": "libexpat1",
+      "installed": "2.9.0-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "expat: expat: Denial of Service via NULL pointer dereference in external entity parsing",
+      "description": "libexpat through 2.9.0 contains a NULL pointer dereference vulnerability in externalEntityInitProcessor2() in lib/xmlparse.c that mishandles the XML_TOK_NONE token from empty input. Attackers who control stream chunking can force an empty non-final first parse on an external entity subparser, causing a later parse to crash the application.",
+      "severity": "HIGH",
+      "published": "2026-10-28T03:17:12.777Z",
+      "last_modified": "2026-11-05T16:17:35.787Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:100679",
+        "https://access.redhat.com/security/cve/CVE-2026-117610",
+        "https://bugzilla.redhat.com/2556110"
+      ]
+    },
+    {
+      "cve": "CVE-2026-118370",
+      "component": "libexpat1",
+      "installed": "2.9.0-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "expat: expat: Denial of Service via integer overflow during XML attribute parsing",
+      "description": "libexpat through 2.9.0 contains a signed integer overflow vulnerability in storeAtts() in lib/xmlparse.c that allows attackers to trigger out-of-bounds writes via oversized attribute counts. Attackers can supply a multi-gigabyte document with a start tag carrying over 2^30 attributes to overflow attIndex and nPrefixes, crashing applications or corrupting heap memory.",
+      "severity": "HIGH",
+      "published": "2026-10-28T03:17:13.293Z",
+      "last_modified": "2026-11-02T20:17:37.377Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:100679",
+        "https://access.redhat.com/security/cve/CVE-2026-118370",
+        "https://bugzilla.redhat.com/2556110"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "liblastlog2-2",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "liblastlog2-2",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "liblastlog2-2",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "liblastlog2-2",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "libmount1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "libmount1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "libmount1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "libmount1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2025-69720",
+      "component": "libncursesw6",
+      "installed": "6.5+20250216-2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution.",
+      "description": "The infocmp command-line tool in ncurses before 6.5-20251213 has a stack-based buffer overflow in analyze_string in progs/infocmp.c.",
+      "severity": "HIGH",
+      "published": "2026-03-19T15:16:21.293Z",
+      "last_modified": "2026-06-17T10:00:50.423Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:5913",
+        "https://access.redhat.com/security/cve/CVE-2025-69720",
+        "https://bugzilla.redhat.com/2449037"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "libsmartcols1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "libsmartcols1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "libsmartcols1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "libsmartcols1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-16742",
+      "component": "libsystemd0",
+      "installed": "257.13-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "systemd: systemd-homed: Local privilege escalation via missing home-record signature verification",
+      "description": "systemd-homed contains a local privilege escalation bug via arbitrary system group addition to a local, logged in, homed-managed user",
+      "severity": "HIGH",
+      "published": "2026-08-10T14:17:21.277Z",
+      "last_modified": "2026-10-23T20:10:00.16Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-16742",
+        "https://github.com/systemd/systemd/security/advisories/GHSA-jm29-p7hh-vjhv",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-16742"
+      ]
+    },
+    {
+      "cve": "CVE-2025-69720",
+      "component": "libtinfo6",
+      "installed": "6.5+20250216-2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution.",
+      "description": "The infocmp command-line tool in ncurses before 6.5-20251213 has a stack-based buffer overflow in analyze_string in progs/infocmp.c.",
+      "severity": "HIGH",
+      "published": "2026-03-19T15:16:21.293Z",
+      "last_modified": "2026-06-17T10:00:50.423Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:5913",
+        "https://access.redhat.com/security/cve/CVE-2025-69720",
+        "https://bugzilla.redhat.com/2449037"
+      ]
+    },
+    {
+      "cve": "CVE-2026-16742",
+      "component": "libudev1",
+      "installed": "257.13-1~deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "systemd: systemd-homed: Local privilege escalation via missing home-record signature verification",
+      "description": "systemd-homed contains a local privilege escalation bug via arbitrary system group addition to a local, logged in, homed-managed user",
+      "severity": "HIGH",
+      "published": "2026-08-10T14:17:21.277Z",
+      "last_modified": "2026-10-23T20:10:00.16Z",
+      "references": [
+        "https://access.redhat.com/security/cve/CVE-2026-16742",
+        "https://github.com/systemd/systemd/security/advisories/GHSA-jm29-p7hh-vjhv",
+        "https://nvd.nist.gov/vuln/detail/CVE-2026-16742"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "libuuid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "libuuid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "libuuid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "libuuid1",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-88806",
+      "component": "libx11-6",
+      "installed": "2:1.8.12-1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "libX11: libX11: Heap-based buffer overflow via malicious X server",
+      "description": "A malicious X server could exploit a buffer overflow in libX11 before 1.8.14 during handling of XkbGetMap overflowing the key_sym_map.",
+      "severity": "HIGH",
+      "published": "2026-09-21T14:17:22.273Z",
+      "last_modified": "2026-09-22T19:40:05.87Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:98461",
+        "https://access.redhat.com/security/cve/CVE-2026-88806",
+        "https://bugzilla.redhat.com/2538514"
+      ]
+    },
+    {
+      "cve": "CVE-2026-88806",
+      "component": "libx11-data",
+      "installed": "2:1.8.12-1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "libX11: libX11: Heap-based buffer overflow via malicious X server",
+      "description": "A malicious X server could exploit a buffer overflow in libX11 before 1.8.14 during handling of XkbGetMap overflowing the key_sym_map.",
+      "severity": "HIGH",
+      "published": "2026-09-21T14:17:22.273Z",
+      "last_modified": "2026-09-22T19:40:05.87Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:98461",
+        "https://access.redhat.com/security/cve/CVE-2026-88806",
+        "https://bugzilla.redhat.com/2538514"
+      ]
+    },
+    {
+      "cve": "CVE-2026-88806",
+      "component": "libx11-xcb1",
+      "installed": "2:1.8.12-1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "libX11: libX11: Heap-based buffer overflow via malicious X server",
+      "description": "A malicious X server could exploit a buffer overflow in libX11 before 1.8.14 during handling of XkbGetMap overflowing the key_sym_map.",
+      "severity": "HIGH",
+      "published": "2026-09-21T14:17:22.273Z",
+      "last_modified": "2026-09-22T19:40:05.87Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:98461",
+        "https://access.redhat.com/security/cve/CVE-2026-88806",
+        "https://bugzilla.redhat.com/2538514"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "login",
+      "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "login",
+      "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "login",
+      "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "login",
+      "installed": "1:4.16.0-2+really2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "mount",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "mount",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "mount",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "mount",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    },
+    {
+      "cve": "CVE-2025-69720",
+      "component": "ncurses-base",
+      "installed": "6.5+20250216-2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution.",
+      "description": "The infocmp command-line tool in ncurses before 6.5-20251213 has a stack-based buffer overflow in analyze_string in progs/infocmp.c.",
+      "severity": "HIGH",
+      "published": "2026-03-19T15:16:21.293Z",
+      "last_modified": "2026-06-17T10:00:50.423Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:5913",
+        "https://access.redhat.com/security/cve/CVE-2025-69720",
+        "https://bugzilla.redhat.com/2449037"
+      ]
+    },
+    {
+      "cve": "CVE-2025-69720",
+      "component": "ncurses-bin",
+      "installed": "6.5+20250216-2",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "ncurses: ncurses: Buffer overflow vulnerability may lead to arbitrary code execution.",
+      "description": "The infocmp command-line tool in ncurses before 6.5-20251213 has a stack-based buffer overflow in analyze_string in progs/infocmp.c.",
+      "severity": "HIGH",
+      "published": "2026-03-19T15:16:21.293Z",
+      "last_modified": "2026-06-17T10:00:50.423Z",
+      "references": [
+        "https://access.redhat.com/errata/RHSA-2026:5913",
+        "https://access.redhat.com/security/cve/CVE-2025-69720",
+        "https://bugzilla.redhat.com/2449037"
+      ]
+    },
+    {
+      "cve": "CVE-2026-9538",
+      "component": "perl-base",
+      "installed": "5.40.1-6+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "perl-Archive-Tar: perl-Archive-Tar: Denial of Service via crafted tar header with large entry size",
+      "description": "Archive::Tar versions before 3.10 for Perl allow memory exhaustion via attacker controlled entry size field in tar header.\n\n_read_tar() reads each entry's payload with $handle->read($$data, $block), where $block is derived from the entry's 12-byte size field in the tar header with no upper bound on that value.\n\nA crafted header declaring a multi-gigabyte size causes Perl to allocate a scalar of th",
+      "severity": "HIGH",
+      "published": "2026-05-26T02:16:41.15Z",
+      "last_modified": "2026-07-23T11:10:00.12Z",
+      "references": [
+        "http://www.openwall.com/lists/oss-security/2026/05/26/4",
+        "https://access.redhat.com/errata/RHSA-2026:49525",
+        "https://access.redhat.com/security/cve/CVE-2026-9538"
+      ]
+    },
+    {
+      "cve": "CVE-2026-76642",
+      "component": "util-linux",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: failed external mount helper still runs privileged X-mount post-hooks",
+      "description": "util-linux versions through 2.41.5 and 2.42.2 fail to check mount helper exit status before running post-mount hooks, allowing unprivileged users to execute privileged operations on pre-existing filesystems. Attackers can exploit X-mount.idmap or X-mount.owner hooks to clone filesystems with inherited suid bits or modify target inode permissions after a helper fails, achieving privilege escalation",
+      "severity": "HIGH",
+      "published": "2026-09-03T13:06:08.44Z",
+      "last_modified": "2026-09-24T20:28:01.78Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-76642",
+        "https://access.redhat.com/errata/RHSA-2026:93461",
+        "https://access.redhat.com/security/cve/CVE-2026-76642"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78408",
+      "component": "util-linux",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: nsenter --join-cgroup leaks root cgroup migration authority",
+      "description": "The nsenter --join-cgroup option opens the target cgroup.procs file as root and leaves that file descriptor open across later namespace and credential changes and across execve(). Because the kernel checks later cgroup migrations using the credentials from the original open, a program run in an attacker-controlled target can inherit root's ability to move host processes between cgroups. After a pr",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.687Z",
+      "last_modified": "2026-11-23T16:17:59.867Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78408",
+        "http://www.openwall.com/lists/oss-security/2026/09/05/2",
+        "https://access.redhat.com/errata/RHSA-2026:63162"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78409",
+      "component": "util-linux",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: X-mount.subdir detached-tree resolution can escape via intermediate symlinks",
+      "description": "The X-mount.subdir option uses a detached-tree fast path on Linux 6.15 and later and passes the configured subdirectory to open_tree() with AT_SYMLINK_NOFOLLOW. That flag does not stop intermediate symlink traversal or keep resolution inside the newly mounted filesystem. A local unprivileged user with an fstab-authorized X-mount.subdir entry can attach a host path at the intended mountpoint.",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.833Z",
+      "last_modified": "2026-11-23T16:18:00.067Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78409",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/security/cve/CVE-2026-78409"
+      ]
+    },
+    {
+      "cve": "CVE-2026-78410",
+      "component": "util-linux",
+      "installed": "2.41.5-0+deb13u1",
+      "fixed": null,
+      "fix_available": false,
+      "narration_active": false,
+      "processes_untrusted_input": false,
+      "title": "util-linux: util-linux: restricted bind mounts do not pin the source, allowing X-mount.owner/group/mode redirection",
+      "description": "A flaw was found in util-linux. Restricted bind mounts take the source path from fstab but do not pin that source before the privileged mount. A local unprivileged user who can replace the authorized source or a writable ancestor can redirect SUID mount(8) to bind another host directory. If the fstab entry also sets X-mount.owner, X-mount.group, or X-mount.mode, root then changes ownership or mode",
+      "severity": "HIGH",
+      "published": "2026-09-02T16:17:23.983Z",
+      "last_modified": "2026-11-23T16:18:00.23Z",
+      "references": [
+        "http://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-78410",
+        "https://access.redhat.com/errata/RHSA-2026:63162",
+        "https://access.redhat.com/errata/RHSA-2026:93461"
+      ]
+    }
+  ]
+}
