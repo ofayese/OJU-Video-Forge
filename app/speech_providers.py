@@ -73,7 +73,7 @@ KOKORO_SAMPLE_RATE = 24000
 # granularity. Splitting on newlines alone meant an unbroken paragraph became a
 # single step that could not be interrupted. Splitting on sentence ends keeps
 # ordering and content identical while giving a bounded step size.
-KOKORO_SPLIT_PATTERN = r"\n+|[.!?]+\s+"
+KOKORO_SPLIT_PATTERN = r"\n+|(?<=[.!?])\s+"
 # A single segment longer than this (no sentence punctuation at all) is
 # additionally chunked on clause punctuation, then on whitespace, so the
 # worst-case time between cancellation checks stays bounded.
