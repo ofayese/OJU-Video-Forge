@@ -1,0 +1,246 @@
+{
+  "image": "sha256:8e08226350e9dd0e4a8799d13ae09475d050f6d4b6cc1b4854672dcdca92a39a",
+  "oci_revision": "584672ba0acee4a90ceb74681bc44d3dbe1e4d68",
+  "scanner": "trivy 0.76.2",
+  "vuln_db_updated": "2026-11-30T18:59:40Z",
+  "scan_date": "2026-12-01",
+  "authoritative_high_package_findings": 61,
+  "unique_high_cves": 19,
+  "critical_package_findings": 0,
+  "separate_python_findings": {
+    "count": 6,
+    "severity": "1 MEDIUM, 5 LOW",
+    "package": "pip 25.0.1",
+    "included_in_high_total": false,
+    "note": "Different severity band and a different scanner class (lang-pkgs). Not part of, and must not be added to, the 61."
+  },
+  "prior_matrix_error": {
+    "reported_total": 65,
+    "cause": "The 6 pip MEDIUM/LOW findings were added to a HIGH-only matrix, and the component rows were not a partition of the 61. Arithmetic reconciliation: 51 (not narration-linked) + 10 (narration-linked) + 6 (pip) = 67, which is not 65 either; no combination of the published cells yields 65.",
+    "corrected_total": 61
+  },
+  "matrix": [
+    {
+      "source_package": "acl",
+      "findings": 1,
+      "binary_packages": [
+        "libacl1"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2026-54369"
+      ],
+      "installed_versions": [
+        "2.3.2-2+b1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    },
+    {
+      "source_package": "expat",
+      "findings": 4,
+      "binary_packages": [
+        "libexpat1"
+      ],
+      "unique_cves": 4,
+      "cves": [
+        "CVE-2026-113351",
+        "CVE-2026-115506",
+        "CVE-2026-117610",
+        "CVE-2026-118370"
+      ],
+      "installed_versions": [
+        "2.9.0-1~deb13u1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": true,
+      "narration_linkage_evidence": "libexpat.so.1 is a dependency of the shipped ffmpeg/ffprobe via libfontconfig; initialised for drawtext, but only parses the root-owned read-only /etc/fonts/fonts.conf."
+    },
+    {
+      "source_package": "libsndfile",
+      "findings": 1,
+      "binary_packages": [
+        "libsndfile1"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2026-37555"
+      ],
+      "installed_versions": [
+        "1.2.2-2+deb13u1"
+      ],
+      "debian_fix_status": [
+        "unavailable"
+      ],
+      "narration_linked": true,
+      "narration_linkage_evidence": "soundfile.write only; soundfile 0.14.0 loads its own bundled libsndfile_x86_64.so rather than the system package."
+    },
+    {
+      "source_package": "libx11",
+      "findings": 3,
+      "binary_packages": [
+        "libx11-6",
+        "libx11-data",
+        "libx11-xcb1"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2026-88806"
+      ],
+      "installed_versions": [
+        "2:1.8.12-1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    },
+    {
+      "source_package": "ncurses",
+      "findings": 4,
+      "binary_packages": [
+        "libncursesw6",
+        "libtinfo6",
+        "ncurses-base",
+        "ncurses-bin"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2025-69720"
+      ],
+      "installed_versions": [
+        "6.5+20250216-2"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    },
+    {
+      "source_package": "openssl",
+      "findings": 6,
+      "binary_packages": [
+        "libssl3t64",
+        "openssl",
+        "openssl-provider-legacy"
+      ],
+      "unique_cves": 2,
+      "cves": [
+        "CVE-2026-107494",
+        "CVE-2026-124709"
+      ],
+      "installed_versions": [
+        "3.5.9-1~deb13u1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": true,
+      "narration_linkage_evidence": "linked by Python _ssl, but no QUIC/TLS connection is made; all internal endpoints are plain http on internal networks."
+    },
+    {
+      "source_package": "perl",
+      "findings": 1,
+      "binary_packages": [
+        "perl-base"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2026-9538"
+      ],
+      "installed_versions": [
+        "5.40.1-6+deb13u1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    },
+    {
+      "source_package": "sqlite3",
+      "findings": 3,
+      "binary_packages": [
+        "libsqlite3-0"
+      ],
+      "unique_cves": 3,
+      "cves": [
+        "CVE-2026-119373",
+        "CVE-2026-119374",
+        "CVE-2026-119379"
+      ],
+      "installed_versions": [
+        "3.46.1-7+deb13u2"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": true,
+      "narration_linkage_evidence": "python stdlib sqlite3 imported for one error constant (api.py) - no SQLite database is opened on the render path."
+    },
+    {
+      "source_package": "systemd",
+      "findings": 2,
+      "binary_packages": [
+        "libsystemd0",
+        "libudev1"
+      ],
+      "unique_cves": 1,
+      "cves": [
+        "CVE-2026-16742"
+      ],
+      "installed_versions": [
+        "257.13-1~deb13u1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    },
+    {
+      "source_package": "util-linux",
+      "findings": 36,
+      "binary_packages": [
+        "bsdutils",
+        "libblkid1",
+        "liblastlog2-2",
+        "libmount1",
+        "libsmartcols1",
+        "libuuid1",
+        "login",
+        "mount",
+        "util-linux"
+      ],
+      "unique_cves": 4,
+      "cves": [
+        "CVE-2026-76642",
+        "CVE-2026-78408",
+        "CVE-2026-78409",
+        "CVE-2026-78410"
+      ],
+      "installed_versions": [
+        "1:2.41.5-0+deb13u1",
+        "1:4.16.0-2+really2.41.5-0+deb13u1",
+        "2.41.5-0+deb13u1"
+      ],
+      "debian_fix_status": [
+        "deferred"
+      ],
+      "narration_linked": false,
+      "narration_linkage_evidence": null
+    }
+  ],
+  "reconciliation": {
+    "sum_of_matrix_rows": 61,
+    "matches_scan": true,
+    "unique_cves": 19
+  }
+}

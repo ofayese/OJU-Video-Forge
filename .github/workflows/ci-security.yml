@@ -75,6 +75,9 @@ jobs:
         with:
           go-version: "1.26.8"
           cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Install pinned scanners
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
@@ -90,7 +93,12 @@ jobs:
         run: |
           docker build --pull --tag ovf-api:ci --file services/api/Dockerfile .
           docker build --pull --tag ovf-worker:ci --file services/worker/Dockerfile .
-          docker build --pull --tag ovf-narration:ci --file services/narration/Dockerfile .
+          # The narration worker is built from the hardened Dockerfile, which is
+          # the only variant that carries the audited FFmpeg source build.
+          docker build --pull \
+            --build-arg OCI_REVISION="${GITHUB_SHA}" \
+            --tag ovf-narration:ci \
+            --file services/narration/Dockerfile.ffmpeg-hardened .
           docker build --pull --tag ovf-docling:ci --file services/docling-ocr/Dockerfile.docling-ocr .
           {
             for image in ovf-api:ci ovf-worker:ci ovf-narration:ci ovf-docling:ci; do
@@ -123,21 +131,82 @@ jobs:
           aquasec/trivy:0.76.2
           image --input /scan/ovf-worker.tar --format json --output /scan/ovf-worker.trivy.json
           --exit-code 1 --severity HIGH,CRITICAL
-      - name: Report optional narration image vulnerabilities
+      # The narration image is scanned with --exit-code 0 so the report is
+      # always written; the blocking decision is made by the exception-aware
+      # gate below. That gate blocks every HIGH/CRITICAL that is not covered by
+      # an owner-approved, unexpired, image-bound exception, so the policy is
+      # still "unapproved HIGH or CRITICAL blocks the build".
+      - name: Capture narration image vulnerability report
+        id: scan-narration
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-
           docker run --rm
           -v "$RUNNER_TEMP:/scan"
           aquasec/trivy:0.76.2
-          image --input /scan/ovf-narration.tar --format json --output /scan/ovf-narration.trivy.json
-          --exit-code 0 --severity HIGH,CRITICAL
-      - name: Fail on narration image vulnerabilities
+          image --input /scan/ovf-narration.tar --format json
+          --output /scan/ovf-narration.trivy.json
+          --exit-code 0 --severity HIGH,CRITICAL,MEDIUM,LOW
+      - name: Verify narration image identity and OCI revision
+        id: identity
+        if: ${{ always() && steps.scan-narration.outcome == 'success' }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sys
+
+          report = os.path.join(os.environ["RUNNER_TEMP"], "ovf-narration.trivy.json")
+          with open(report, encoding="utf-8") as handle:
+              data = json.load(handle)
+          meta = data.get("Metadata") or {}
+          revision = (((meta.get("ImageConfig") or {}).get("config") or {})
+                      .get("Labels") or {}).get("org.opencontainers.image.revision")
+          expected = os.environ["EXPECTED_REVISION"]
+          print(f"scanned ImageID : {meta.get('ImageID')}")
+          print(f"OCI revision    : {revision!r}")
+          print(f"expected        : {expected!r}")
+          print(f"layers          : {len(((meta.get('ImageConfig') or {}).get('RootFS') or {}).get('Layers') or [])}")
+          if revision != expected:
+              print("FAIL: the scanned image does not carry the expected OCI "
+                    "revision; it is not the image built from this commit.", file=sys.stderr)
+              sys.exit(1)
+          # Persist the content identity the gate will bind to.
+          layers = (((meta.get("ImageConfig") or {}).get("RootFS") or {})
+                    .get("Layers") or [])
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "narration-layers.json"),
+                    "w", encoding="utf-8") as handle:
+              json.dump(layers, handle)
+          print("PASS: image identity and OCI revision verified")
+          PY
+        env:
+          EXPECTED_REVISION: ${{ github.sha }}
+      - name: Capture runtime security controls
+        id: controls
         if: ${{ always() && steps.build-images.outcome == 'success' }}
-        run: >-
-          docker run --rm
-          -v "$RUNNER_TEMP:/scan:ro"
-          aquasec/trivy:0.76.2
-          image --input /scan/ovf-narration.tar --exit-code 1 --severity HIGH,CRITICAL
+        run: |
+          python scripts/capture_security_controls.py ovf-narration:ci \
+            --output "$RUNNER_TEMP/narration-controls.json"
+      # The enforceable blocking gate for the narration image.
+      - name: Enforce narration HIGH/CRITICAL policy
+        id: narration-gate
+        if: ${{ always() }}
+        run: |
+          # Fail closed if the evidence this gate depends on is absent. A skipped
+          # scan must never look like a passing gate.
+          for required in "$RUNNER_TEMP/ovf-narration.trivy.json" \
+                          "$RUNNER_TEMP/narration-layers.json" \
+                          "$RUNNER_TEMP/narration-controls.json"; do
+            if [ ! -s "$required" ]; then
+              echo "FAIL: required security evidence missing: $required" >&2
+              exit 1
+            fi
+          done
+          python scripts/validate_security_exceptions.py \
+            --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
+            --exceptions docs/reviews/security-exceptions.yaml \
+            --oci-revision "$GITHUB_SHA" \
+            --layers "$RUNNER_TEMP/narration-layers.json" \
+            --controls "$RUNNER_TEMP/narration-controls.json"
       - name: Scan Docling image for vulnerabilities
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-
@@ -156,6 +225,8 @@ jobs:
             ${{ runner.temp }}/image-ids.txt
             ${{ runner.temp }}/*.sbom.cdx.json
             ${{ runner.temp }}/*.trivy.json
+            ${{ runner.temp }}/narration-controls.json
+            ${{ runner.temp }}/narration-layers.json
           if-no-files-found: error
           retention-days: 14
       - name: Assess container configuration

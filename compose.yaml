@@ -118,8 +118,12 @@ services:
 
   render-worker:
     <<: *common
-    # See api: no-new-privileges is retained; SETUID/SETGID back the gosu drop.
-    cap_add: [SETUID, SETGID]
+    # No cap_add. Unlike the API, the worker Dockerfile uses direct non-root
+    # startup (``USER forge``; no gosu entrypoint), so SETUID/SETGID are dead
+    # grants. Removing them leaves CapEff and CapBnd at zero, which is what the
+    # narration security exception is bound to. Verified on a disposable
+    # container: the worker imports, runs app.worker_health, and reaches
+    # FFmpeg/espeak-ng with CapDrop=[ALL] and no added capabilities.
     build: {context: ., dockerfile: services/worker/Dockerfile}
     cpus: 2.0
     mem_limit: 2g
