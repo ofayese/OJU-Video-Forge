@@ -8,8 +8,9 @@ Host: ERE, Windows 11, Visual Studio Code Insiders. Shell: PowerShell.
 | Item         | Value                                                                                |
 | ------------ | ------------------------------------------------------------------------------------ |
 | Starting SHA | `07861ae` (PR #78 head)                                                              |
-| Ending SHA   | `06ab7e1` (+4 commits on top of `07861ae`)                                           |
+| Ending SHA   | `f6ca1b3` (5 commits on top of `07861ae`)                                           |
 | Base branch  | `fix/narration-trivy-evidence-ci` (PR #78), which is not yet in `main`               |
+| New PR       | #79, base `fix/narration-trivy-evidence-ci`, head `fix/ci-security-remediation`      |
 | `main` head  | `1c3b028` at start; `service` Dockerfile Kokoro change landed on `main` at `dc509eb` |
 | PR #75 head  | `9bfca43` (branch `fix/kokoro-reliability`), based on `d532db7`                      |
 
@@ -19,6 +20,13 @@ Commits added:
 2. `ffbb612` ci(security): install scanners from pinned, checksum-verified archives
 3. `deb6546` fix(security): remove unused login/ncurses packages from narration image
 4. `06ab7e1` docs(governance): add S6.1 concurrent-contributor rules to AGENTS.md
+5. `f6ca1b3` docs(security): consolidated remediation, CI and release-readiness report
+
+**CI did not run on PR #79.** `ci-security.yml` triggers on pull requests whose
+base is `main`; PR #79 targets the PR #78 branch, so no workflow was queued and
+`gh pr checks 79` reports none. The GitHub-hosted result for this exact head is
+**NOT VERIFIED** and is not claimed. It will run when PR #79 is retargeted to
+`main` after #78 lands. All evidence below is local and labelled as such.
 
 Concurrency observed: `main` moved during the session (`dc509eb`), adding a
 Kokoro install to `services/narration/Dockerfile`. PR #75 predates it and would
