@@ -3,19 +3,30 @@
 Branch `fix/ci-security-remediation`. Host: ERE, Windows 11, PowerShell.
 Consolidated report for PR #80 (the integration candidate against `main`).
 **Supersedes the earlier draft with the same filename; every claim below was
-re-verified in this session.** Where a prior statement was wrong, it is marked
-_corrected_.
+re-verified in this session (including a closure pass that added installer
+provenance checks and a per-CVE owner register).** Where a prior statement was
+wrong, it is marked _corrected_.
+
+## Closure-pass addendum (2026-12-02, later session)
+
+| Change | What it does | Verify |
+| --- | --- | --- |
+| Installer provenance (`ci-security.yml`) | gitleaks: release-asset `digest` from the GitHub API must equal the committed literal. syft: `immutable==true` **and** `gh attestation verify --repo anchore/syft` **and** recorded digest **and** `sha256sum -c`. No cosign (absent on the runner). | `tests/test_ci_scanner_install.py` (15 pass, incl. 4 negative + 1 control executed in Linux) |
+| Gitleaks adversarial matrix | 8 scenarios (ordinary file, harness, deployment evidence, nested dir, look-alike filename, placeholder+secret, digest+secret, new file) + exit-code check | `tests/test_gitleaks_allowlist.py` (17 pass); mutation with a PR #78-style path allowlist fails 4 tests |
+| perl-base removed | drops CVE-2026-9538; FFmpeg/espeak/Kokoro verified in-image | `minimization.out`, `final-minimal.out` |
+| libacl1 corrected | earlier "unlinked" claim was a wrong-soname probe bug (`libacl.so.2`); coreutils/`tar`/`sed` link `libacl.so.1` | `libacl-correct.out` |
+| Owner register | per-row CVE/package/version decision register | `docs/reviews/owner-decision-register-56-findings-2026-12-02.md` |
+| Kokoro memory | clean peak ≈ 1.3 GB (not 2.6–3.1 GB); single-flight holds at 1/2/3/6 threads | `prod-concurrency.py` output |
 
 ## A. Repository state
 
 | Item                        | Value                                                                     |
 | --------------------------- | ------------------------------------------------------------------------- |
 | Repository                  | `c:\Users\akoso\src\OJU-Video-Forge` (worktree of the same repo)          |
-| Starting HEAD               | `d74976b` (local merge of `origin/main` into PR #79, unpushed)            |
-| Remote PR #79 head at start | `263328d`                                                                 |
-| Ending HEAD | `24c7f2a` (pushed; validated by run `46934707611`) |
-| `origin/main` at end        | `36e850a` (PR #77 merged)                                                 |
-| Working tree                | clean apart from ignored scan artefacts                                   |
+| Starting HEAD               | `fe7b8ea` (PR #80 source head)                                            |
+| Hosted CI tested            | merge commit `f510f46` (= `fe7b8ea` merged into `36e850a`), run `46939430133` |
+| `origin/main`               | `36e850a` (PR #77 merged)                                                 |
+| Working tree                | this branch's closure changes; scratch under ignored `.tmp-*` dirs         |
 | Remotes                     | `origin` = `ofayese/OJU-Video-Forge`                                      |
 
 PR states (queried via `gh` this session):
@@ -63,10 +74,12 @@ between fetch and push; every push was a fast-forward.
 
 ### GitHub-hosted validation
 
-**Run `46934707611`, head `24c7f2a` (the final commit on this branch), event
-`workflow_dispatch`, PR #80.** An earlier run, `46934021833` on `661d237`,
-produced the same table; both are on the branch's history and both fail only at
-the policy gate.
+**Run `46939430133`, event `pull_request`, PR #80.** The workflow checks out the
+**merge commit `f510f46`** (parents `36e850a` + `fe7b8ea`), not the source head
+`fe7b8ea` directly. That is the correct GitHub behaviour for `pull_request` and is
+recorded here so the claim is precise: the run validates `fe7b8ea` *as merged onto*
+`36e850a`. The earlier `workflow_dispatch` run `46934707611` checked out `24c7f2a`
+directly.
 
 | Step                                             | Result                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------- |
@@ -89,10 +102,10 @@ The 56 UNAPPROVED HIGH findings are listed individually in the job log
 and exit code 1 is the correct result** — this is a security-policy failure, not
 a passing required check.
 
-> Note on triggers: on this repository, `pull_request` and `push` did not create
-> runs; validation was obtained with `workflow_dispatch` on the exact head SHA.
-> That is a legitimate manual validation trigger, not a bypass: the same workflow,
-> the same commit, no edits to the gate.
+> Note on triggers: on this repository, the `pull_request` run for `fe7b8ea` was
+> `46939430133` and it checked out the **merge commit** `f510f46`. The earlier
+> `workflow_dispatch` run `46934707611` checked out `24c7f2a` directly. Both are
+> legitimate; neither edits the gate.
 
 ## C. Vulnerability remediation
 
@@ -103,53 +116,65 @@ a passing required check.
 | original baseline `oju-narration-hardened:candidate` (2026-12-01) | 61     | 0        |
 | previous baseline `ovf-narration:remediated` (rev `07861ae`)      | 56     | 0        |
 | **rebuilt `ovf-narration:phase2-baseline` (rev `bebe7a5`)**       | **56** | **0**    |
-| hosted CI, rev `661d237`                                          | 56     | 0        |
+| hosted CI on `fe7b8ea` (merge `f510f46`)                          | 56     | 0        |
+| **closure `ovf-narration:closure2`** (perl-base removed)          | **56** | **0**    |
 
 - **Remediated (earlier change, retained):** 5 findings —
   `CVE-2025-69720` (ncurses-bin) and `CVE-2026-76642/78408/78409/78410` (login).
-- **Remediated this session:** 0. No supported upgrade reduces the count, and
-  that is _measured_, not assumed: the pinned base digest equals the live
-  registry digest; `apt-cache policy` shows every package already at the archive
-  candidate; `apt-get -s upgrade` would touch only `login.defs`, `passwd`,
-  `libzstd1` (no HIGH); `FixedVersion` is empty for all 56.
-- **Still fixable today:** 0. _The earlier "22 REMEDIATION_AVAILABLE" category is
-  superseded_ — those fixes are not in the published archive.
-- **Awaiting upstream:** all 56. Break down by component (see the register):
-  openssl 9, expat 4, ncurses 3, sqlite 3, systemd 2, sndfile 1, x11 3,
-  util-linux family 24, libacl1 1, perl-base 1.
-- **Proposed for exception:** 0 activated. The register grades confidence per
-  component — openssl and libsndfile are **reachable**, libacl1 is demonstrably
-  unlinked, util-linux and libx11 are not linked by ffmpeg/espeak-ng.
+- **Remediated this closure pass:** 1 — `CVE-2026-9538` (perl-base), removed and
+  re-verified functional in-image (FFmpeg/x264, ffprobe, espeak-ng WAV, python
+  ssl/curses/soundfile, real Kokoro synthesis as uid 10001).
+- **Why the total is still 56:** the scanner database moved between scans and
+  added `CVE-2026-137992` (libexpat1, same installed version). Net 0 is a
+  measurement, not a non-result; a later pull showed 55/0 again. See the closure
+  log's `cve-diff`.
+- **Still fixable today:** 0. `FixedVersion` is empty for all findings on the
+  pinned trixie base; `apt-cache policy` shows every package at the archive
+  candidate.
+- **Awaiting upstream:** all remaining. By component: openssl 9, expat 4 (5 with
+  the transient), ncurses 3, sqlite 3, systemd 2, sndfile 1, x11 3, util-linux
+  family 24, libacl1 1.
+- **Proposed for exception:** 0 activated. _Corrected:_ libacl1 is **not**
+  demonstrably unlinked — the earlier probe used the wrong soname (`libacl.so.2`);
+  coreutils/`tar`/`sed` link `libacl.so.1`. openssl and libsndfile remain the most
+  reachable; util-linux and libx11 are not linked by ffmpeg, and Debian marks
+  libx11/systemd `<no-dsa>`. Per-row detail:
+  `docs/reviews/owner-decision-register-56-findings-2026-12-02.md`.
 
 ## D. Kokoro reliability
 
 - **Dockerfile reconciliation:** PR #75 was already merged; nothing to rebase.
   Both `services/narration/Dockerfile` and `Dockerfile.ffmpeg-hardened` carry
-  Kokoro. A new guard (`tests/test_narration_kokoro_presence.py`, 5 tests)
-  fails if either drops the TTS lock, `TTS_KOKORO_MODEL_DIR`, the hashed
-  `en_core_web_sm` wheel, the non-root user, or the `kokoro==` pin. Mutation-
-  verified against the PR #75 regression.
+  Kokoro. A guard (`tests/test_narration_kokoro_presence.py`, 5 tests) fails if
+  either drops the TTS lock, `TTS_KOKORO_MODEL_DIR`, the hashed `en_core_web_sm`
+  wheel, the non-root user, or the `kokoro==` pin.
 - **Actual runtime, built image, read-only / cap-drop ALL / uid 10001:**
-  - real synthesis: **6.0 s WAV in 5.93 s**, 22050 Hz, 264,678 bytes;
-  - second synthesis reuses the pipeline (1.13 s, initializations still 1);
-  - reliability probe **5/5**: cache reuse, bounded LRU, 6-thread concurrent
-    init → 1 pipeline, segmentation (max 399 ≤ 400), cancellation stops synthesis;
+  - real synthesis: **6.0 s WAV**, 22050 Hz, 264,678 bytes (reproduced on both the
+    pre- and post-minimization image);
+  - second synthesis reuses the pipeline (initializations still 1);
+  - reliability probe **5/5** at a 16 MB thread stack; at the default 8 MB stack
+    the 6-thread stress case hits `OSError(ENOMEM)` on a 5.1 GB VM while still
+    reporting `inits=1` (single-flight held — the failure is thread-stack +
+    torch allocator memory, not the cache);
+  - production shape (`UVICORN_WORKERS=1`, one job at a time): 1/2/3 concurrent
+    callers each produce **1 initialization**, same object, no errors;
   - `kokoro 0.9.4` / `torch 2.15.0+cpu` / `soundfile 0.14.0` import in the image.
-- **Memory:** peak RSS ≈ 2.6 GB for the CPU torch process after the probes.
-  This is a footprint figure, **not** an endurance benchmark; no sustained
-  multi-minute loop was run.
+- **Memory:** clean peak RSS **≈ 1.3 GB** for one loaded pipeline. The earlier
+  2.6–3.1 GB figure was probe accumulation across retained caches. This is a
+  footprint figure, **not** an endurance benchmark; no sustained loop was run.
 
 ## E. Approval decisions
 
 | #   | Item                                  | Recommendation                                            | Evidence                                                                                                                                                                                                       |
 | --- | ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | PR #78 integration                    | **NO-GO as-is**                                           | It remains OPEN against `main` and still carries the **unscoped** allowlist. Its content is superseded by PR #80, which has the scoped config and passes the hosted secret scan. Merge #80 instead; close #78. |
-| 2   | PR #79 integration                    | **NO-GO as-is**                                           | PR #79 targets the PR #78 branch, so CI never runs on it. PR #80 is the same work against `main` with hosted evidence.                                                                                         |
-| 3   | Security remediation changes (PR #80) | `OWNER_APPROVAL_REQUIRED`                                 | Engineering validation passes (910 tests, hosted steps green); the security gate fails on 56 UNAPPROVED HIGH. That is a policy decision the owner must make.                                                   |
-| 4   | Residual vulnerability exceptions     | `OWNER_APPROVAL_REQUIRED`                                 | No exception is active. The register gives graded per-component evidence; the owner decides accept-vs-wait.                                                                                                    |
-| 5   | Installer supply-chain trust model    | `OWNER_APPROVAL_REQUIRED`                                 | Integrity is proven for both tools; **authenticity is proven only for syft** (Sigstore verified). gitleaks is checksum-only against a mutable release.                                                         |
-| 6   | PR #75 integration                    | **N/A — already merged** (`fb46b8d`). Do not merge again. | `9bfca43` is an ancestor of `origin/main`; merging the stale branch would revert the current Dockerfile.                                                                                                       |
-| 7   | Production deployment                 | **NO-GO**                                                 | The narration security gate fails; ADRs 001–003 remain Proposed; backup restoration NOT TESTED.                                                                                                                |
+| 1   | PR #78 integration                    | **NO-GO as-is; supersede with #80**                       | #78 stays OPEN against `main` and still carries the **unscoped** allowlist. Every #78 file is present in #80 (`docs/...`, `.gitleaks.toml`, workflow, tests, lockfile); #80 passes the hosted secret scan. Recommend close #78 with a link to #80 + run `46939430133`. |
+| 2   | PR #79 integration                    | **NO-GO as-is; supersede with #80**                       | #79 targets the #78 branch, so CI never runs on it. Its remaining files are present in #80; `app/speech_providers.py` and the canary files were already merged to main via #77. Recommend close #79.                  |
+| 3   | Security remediation changes (PR #80) | `OWNER_APPROVAL_REQUIRED` (engineering: recommend merge)  | 927 passed / 35 skipped / 1 environmental fail; hosted steps green; gate fails on 56 UNAPPROVED HIGH. Merging #80 as an integration candidate is separable from the exception decision.                            |
+| 4   | Residual vulnerability exceptions     | `OWNER_APPROVAL_REQUIRED`                                 | No exception active. Per-row register: `docs/reviews/owner-decision-register-56-findings-2026-12-02.md`. Owner decides accept-vs-wait per group.                                                                   |
+| 5   | Installer supply-chain trust model    | `OWNER_APPROVAL_REQUIRED`                                 | syft: immutable + attested + recorded + checksum (verified). gitleaks: no signature, `immutable=false`; bound by GitHub-recorded digest + committed literal. Residual authenticity gap is the owner's call.         |
+| 6   | Security-policy compliance            | **PASS (enforced, failing closed)**                       | No gate weakened; no finding suppressed; the 56 are enumerated and individually dispositioned.                                                                                                                  |
+| 7   | PR #75 integration                    | **N/A — already merged** (`fb46b8d`). Do not merge again. | `9bfca43` is an ancestor of `origin/main`; merging the stale branch would revert the current Dockerfile.                                                                                                       |
+| 8   | Production deployment                 | **NO-GO**                                                 | Narration security gate fails; ADRs 001–003 Proposed; backup restoration NOT TESTED.                                                                                                                             |
 
 ### Security enforcement summary
 
@@ -162,11 +187,12 @@ exception activated, no finding suppressed.
 `SECURITY_REMEDIATION_PENDING_OWNER`
 
 The engineering work is complete and hosted-verified: the secret scan passes on
-the exact commit, the installer is proven fail-closed, Kokoro is proven with real
-synthesis, and the image is proven functional under hardened runtime. What
-remains is an **owner decision** on 56 residual HIGH findings that have no
-supported fix, and on the gitleaks authenticity gap. `RELEASE_READY` is not
-claimed: the security gate fails and mandatory approvals are outstanding.
+the PR's merge commit, the installer verifies the strongest provenance each
+publisher offers, Kokoro is proven with real synthesis, and the image is proven
+functional under hardened runtime. What remains is an **owner decision** on the
+residual HIGH findings that have no supported fix, and on the gitleaks
+authenticity gap. `RELEASE_READY` is not claimed: the security gate fails and
+mandatory approvals are outstanding.
 
 ## Evidence index
 
