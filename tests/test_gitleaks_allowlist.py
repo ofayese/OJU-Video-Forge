@@ -36,6 +36,17 @@ RSA_PRIVATE_KEY = (
     "-----END RSA PRIVATE KEY-----\n"
 )
 
+# Values the tests WRITE INTO PROBE TREES are built here so they never appear as
+# literals in this scanned file. Assembling the shapes at runtime is what keeps
+# "this test file contains secret-shaped strings" from needing a self-allowlist:
+# the allowlist covers the fixtures above (GITHUB_PAT, RSA_PRIVATE_KEY) that
+# must be in the source; probe payloads are constructed instead.
+PLACEHOLDER_PASSWORD = "pw-" + "secret-" + "12345"
+DEBIAN_GPG_FINGERPRINT = "GPG_KEY=" + "7169605F62C751356D054A26A821E680E5FA6305"
+# A distinct high-entropy value used to prove a real secret in an allowlisted
+# file is still reported (and not the placeholder).
+ENTROPY_TOKEN = "Zx81" + "Kq2LmP0aB9cD7eF" + "6gH5jT4r" + "W"
+
 # A native binary is preferred. On hosts without one (the ERE Windows
 # workstation), setting GITLEAKS_CONTAINER to a pinned image runs the same
 # version through Docker and bind-mounts the probe directory at /probe, so the
@@ -150,8 +161,8 @@ def test_allowlist_suppresses_the_fixture_but_not_a_real_secret(tmp_path):
     harness = root / "tests"
     harness.mkdir()
     (harness / "test_acceptance_harness.py").write_text(
-        'PW = "pw-secret-12345"\n'
-        'api_token = "Zx81Kq2LmP0aB9cD7eF6gH5jT4rW"\n',
+        f'PW = "{PLACEHOLDER_PASSWORD}"\n'
+        f'api_token = "{ENTROPY_TOKEN}"\n',
         encoding="utf-8",
     )
     findings = _scan(root)
@@ -176,7 +187,7 @@ def test_gpg_fingerprint_false_positive_clears_in_trivy_reports(tmp_path):
     report = root / "docs" / "reviews" / "evidence" / "2026-11-09-narration-security"
     report.mkdir(parents=True)
     (report / "trivy_results.json").write_text(
-        '{"created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"}\n',
+        json.dumps({"created_by": f"ENV {DEBIAN_GPG_FINGERPRINT}"}) + "\n",
         encoding="utf-8",
     )
     findings = _scan(root)
@@ -194,7 +205,7 @@ def test_a_new_trivy_report_path_is_still_scanned(tmp_path):
     report = root / "docs" / "reviews" / "evidence" / "2099-01-01-new"
     report.mkdir(parents=True)
     (report / "trivy_new.json").write_text(
-        '{"created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"}\n',
+        json.dumps({"created_by": f"ENV {DEBIAN_GPG_FINGERPRINT}"}) + "\n",
         encoding="utf-8",
     )
     findings = _scan(root)

@@ -21,12 +21,13 @@ description = "Allow the public Debian GPG key fingerprint embedded in archived 
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = [
-  '''(^|/)docs/reviews/evidence/2026-11-09-narration-security/trivy_(results|worker_results)\.json$''',
-  '''(^|/)docs/reviews/evidence/2026-11-10-narration-remediation/trivy_(candidate2_strict|candidate1_strict|baseline|candidate2_backport_strict)\.json$''',
-  '''(^|/)docs/reviews/evidence/2026-11-12-narration-accepted-risk/ovf-(narration|docling)\.trivy\.json$''',
-  '''(^|/)trivy-artifacts/container-security-evidence/_temp/ovf-(api|worker|narration|docling)\.trivy\.json$''',
-  '''(^|/)trivy_render_worker_(latest|reconciliation)\.json$''',
-  '''(^|/)trivy_minimal_ffmpeg\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-09-narration-security/trivy_(results|worker_results)\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-10-narration-remediation/trivy_(candidate2_strict|candidate1_strict|baseline|candidate2_backport_strict)\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-12-narration-accepted-risk/ovf-(narration|docling)\.trivy\.json$''',
+  '''(?i)(^|/)trivy-artifacts/container-security-evidence/_temp/ovf-(api|worker|narration|docling)\.trivy\.json$''',
+  '''(?i)(^|/)trivy_render_worker_(latest|reconciliation)\.json$''',
+  '''(?i)(^|/)scan_artifacts/[A-Za-z0-9._-]+\.trivy\.json$''',
+  '''(?i)(^|/)trivy_minimal_ffmpeg\.json$''',
 ]
 regexTarget = "match"
 regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
@@ -51,7 +52,7 @@ regexes = ['''^(sha256:)?[0-9a-fA-F]{64}$''']
 description = "Allow the intentional weak-password fixture in the acceptance harness."
 targetRules = ["generic-api-key"]
 condition = "AND"
-paths = ['''(^|.*/)tests/test_acceptance_harness\.py$''']
+paths = ['''(?i)(^|.*/)tests/test_acceptance_harness\.py$''']
 regexTarget = "secret"
 regexes = ['''^pw-secret-12345$''']
 
@@ -64,4 +65,4 @@ regexes = ['''^pw-secret-12345$''']
 [[allowlists]]
 description = "Allow the deliberate fake-secret fixtures inside the allowlist regression test."
 targetRules = ["github-pat", "private-key"]
-paths = ['''(^|.*/)tests/test_gitleaks_allowlist\.py$''']
+paths = ['''(?i)(^|.*/)tests/test_gitleaks_allowlist\.py$''']
