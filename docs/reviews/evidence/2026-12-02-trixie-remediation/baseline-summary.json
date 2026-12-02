@@ -1,0 +1,23 @@
+{
+  "generated": "2026-12-02",
+  "host": "ERE Windows 11 / Docker Desktop WSL2",
+  "trivy": "aquasec/trivy:0.76.2",
+  "severity": "HIGH,CRITICAL",
+  "dockerfile": "services/narration/Dockerfile.ffmpeg-hardened",
+  "base_image": "python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "base_image_live_digest": "sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016",
+  "base_image_status": "UNCHANGED - pinned digest equals the current registry digest; no trixie point release has landed",
+  "oci_revision": "bebe7a5f418b0803cc8907e6546a4a24aa5d6682",
+  "image_id": "sha256:c080c5a7bcc3757cb84e1af579f9e074137328ebe0f4b6a3ad1b8dab7baa65e9",
+  "os": "debian 13.8",
+  "package_count": 120,
+  "counts": {
+    "HIGH": 56,
+    "CRITICAL": 0,
+    "total": 56
+  },
+  "fixable": 0,
+  "unfixed": 56,
+  "conclusion": "No supported Debian trixie package update is available for any of the 56 findings. `apt-cache policy` shows every installed package already at the archive candidate; `apt-get -s upgrade` would only update login.defs/passwd/libzstd1 (no HIGH/CRITICAL), so a rebuild cannot reduce the count. The prior '22 remediable by trixie updates' category is superseded: those fixes are not in the archive as of 2026-12-02.",
+  "report": "scan_artifacts/phase2-baseline.trivy.json"
+}
