@@ -1,0 +1,7 @@
+PASS  cache reuse (1 init for 2 gets) init=1 first=6.29s second=0.000s same=True
+PASS  bounded LRU (len<=max_entries) entries=2 inits=2
+PASS  concurrent init (1 init, no errors) inits=1 errors=[]
+PASS  segmentation bounds step length segments=4 max_len=399
+PASS  cancellation stops synthesis check() raised before synthesis completed
+peak RSS after probes: 2749 MB
+OVERALL: PASS

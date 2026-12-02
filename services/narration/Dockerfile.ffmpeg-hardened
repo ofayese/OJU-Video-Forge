@@ -77,8 +77,15 @@ RUN apt-get update \
  # python-soundfile WAV write path all still work afterwards. These removals do
  # NOT touch libmount1/libblkid1 etc.; libglib2.0 (linked by ffmpeg) needs them.
  # Evidence: docs/reviews/REMEDIATION-2026-12-02.md
+ #
+ # perl-base: nothing in this image invokes perl (the worker is Python, FFmpeg is
+ # a static C build, espeak-ng is C). Verified 2026-12-02 on the built image:
+ # after removal FFmpeg/x264 encode, ffprobe, espeak-ng WAV, python ssl/curses/
+ # soundfile and real Kokoro synthesis all still work, including as uid 10001.
+ # Removing it drops the CVE-2026-9538 finding. libx11 is NOT removed: it is
+ # pulled by libpulse0 for espeak-ng, and purging it deletes espeak-ng entirely.
  && dpkg --remove --force-depends --force-remove-protected --force-remove-essential \
-      login passwd login.defs adduser ncurses-bin \
+      login passwd login.defs adduser ncurses-bin perl-base \
  && dpkg --configure -a \
  && mkdir -p /artifacts/projects /models/asr /usr/share/fonts/dejavu \
  && ln -s /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/dejavu/DejaVuSans.ttf \

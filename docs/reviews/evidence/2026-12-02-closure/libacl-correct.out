@@ -1,0 +1,32 @@
+=== actual libacl files/sonames ===
+/.
+/usr
+/usr/lib
+/usr/lib/x86_64-linux-gnu
+/usr/lib/x86_64-linux-gnu/libacl.so.1.1.2302
+/usr/share
+/usr/share/doc
+/usr/share/doc/libacl1
+/usr/share/doc/libacl1/changelog.Debian.amd64.gz
+/usr/share/doc/libacl1/changelog.Debian.gz
+/usr/share/doc/libacl1/changelog.gz
+/usr/share/doc/libacl1/copyright
+/usr/share/lintian
+/usr/share/lintian/overrides
+/usr/share/lintian/overrides/libacl1
+/usr/lib/x86_64-linux-gnu/libacl.so.1
+=== soname ===
+=== probe for the WRONG soname (prior register used this) ===
+dpkg-query: no path found matching pattern *libacl.so.2*
+(not owned - correct: that soname does not exist)
+=== probe for the CORRECT soname ===
+libacl1:amd64: /usr/lib/x86_64-linux-gnu/libacl.so.1
+=== which processes link it: full inventory ===
+BIN  /usr/bin/mv
+BIN  /usr/bin/cp
+BIN  /usr/bin/tar
+BIN  /usr/bin/sed
+BIN  /usr/bin/install
+=== is libacl in the worker's python import path? ===
+ModuleNotFoundError: No module named 'posix1e'
+xattr ops: True

@@ -45,6 +45,11 @@ p2 = cache.get(model_dir, "hexgrad/Kokoro-82M", "a")
 second = time.time() - t0
 check("cache reuse (1 init for 2 gets)", cache.initializations == 1,
       f"init={cache.initializations} first={first:.2f}s second={second:.3f}s same={p1 is p2}")
+# Release the pipeline before the next check. Each retained Kokoro pipeline holds
+# ~650 MB of torch state; keeping every check's cache alive drove the concurrent
+# case into OSError(ENOMEM) on a 5.1 GB Docker VM (not a single-flight defect:
+# cases A/B pass when run alone). Clearing keeps the probe deterministic.
+cache.clear()
 
 # 2. Bounded LRU: 3 distinct keys into max_entries=2 evicts to 2.
 cache2 = _PipelineCache(max_entries=2)
@@ -52,6 +57,7 @@ for lang in ("a", "b", "a"):
     cache2.get(model_dir, "hexgrad/Kokoro-82M", lang)
 check("bounded LRU (len<=max_entries)", len(cache2._entries) <= 2,
       f"entries={len(cache2._entries)} inits={cache2.initializations}")
+cache2.clear()
 
 # 3. Concurrent initialization: N threads, one pipeline.
 cache3 = _PipelineCache(max_entries=2)

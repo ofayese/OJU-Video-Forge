@@ -1,0 +1,59 @@
+=== dependent reverse tree (what requires the vulnerable packages) ===
+--- libncursesw6 ---
+--- libtinfo6 ---
+  libncursesw6
+  util-linux
+  libreadline8t64
+  bash
+--- libexpat1 ---
+  libfontconfig1
+--- libsqlite3-0 ---
+  liblastlog2-2
+--- libsystemd0 ---
+  libapt-pkg7.0
+  util-linux
+  libpulse0
+  libpam-modules-bin
+  libpam-modules
+  libdbus-1-3
+  bsdutils
+  coreutils
+--- libudev1 ---
+  libapt-pkg7.0
+  util-linux
+--- libx11-6 ---
+  libx11-xcb1
+  libpulse0
+--- perl-base ---
+--- util-linux ---
+--- libacl1 ---
+  coreutils
+  tar
+  sed
+=== essential / priority ===
+libacl1 optional no
+libexpat1 optional no
+libncursesw6 optional no
+libsndfile1 optional no
+libsqlite3-0 optional no
+libsystemd0 optional no
+libtinfo6 optional no
+libx11-6 optional no
+openssl optional no
+perl-base required yes
+util-linux required yes
+=== simulation: purge the trivially-optional ones (no change) ===
+Purg libpulse0 [17.0+dfsg1-2+b1]
+Purg libx11-xcb1 [2:1.8.12-1]
+Purg libx11-6 [2:1.8.12-1]
+Purg libx11-data [2:1.8.12-1]
+=== simulation: remove perl-base ===
+This should NOT be done unless you know exactly what you are doing!
+  perl-base
+0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.
+Remv perl-base [5.40.1-6+deb13u1]
+=== simulation: remove libexpat1 ===
+  libexpat1 libfontconfig1
+0 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.
+Remv libfontconfig1 [2.15.0-2.3]
+Remv libexpat1 [2.9.0-1~deb13u1]
