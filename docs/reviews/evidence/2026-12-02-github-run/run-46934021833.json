@@ -1,0 +1,32 @@
+﻿{
+    "head_sha":  "661d2372261b2562a4950ffe9c3abd1ae366b4ef",
+    "secret_scan":  "no leaks found",
+    "artifact":  "container-security-evidence (3005107 bytes)",
+    "branch":  "fix/ci-security-remediation",
+    "only_failing_step":  "Enforce narration HIGH/CRITICAL policy",
+    "event":  "workflow_dispatch",
+    "overall_conclusion":  "failure",
+    "pr":  80,
+    "run_id":  46934021833,
+    "gate_verdict":  "FAIL: 56 blocking findings, no active exception",
+    "steps":  [
+                  "1\tSet up job\tsuccess",
+                  "2\tRun actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\tsuccess",
+                  "3\tRun actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0\tsuccess",
+                  "4\tInstall narration gate dependencies\tsuccess",
+                  "5\tInstall pinned, checksum-verified scanners\tsuccess",
+                  "6\tScan tracked source for secrets\tsuccess",
+                  "7\tGenerate CycloneDX dependency and license inventory\tsuccess",
+                  "8\tBuild API and worker images for vulnerability assessment\tsuccess",
+                  "9\tGenerate image-specific CycloneDX SBOMs\tsuccess",
+                  "10\tScan API image for vulnerabilities\tsuccess",
+                  "11\tScan worker image for vulnerabilities\tsuccess",
+                  "12\tCapture narration image vulnerability report\tsuccess",
+                  "13\tVerify narration image identity and OCI revision\tsuccess",
+                  "14\tCapture runtime security controls\tsuccess",
+                  "15\tEnforce narration HIGH/CRITICAL policy\tfailure",
+                  "16\tScan Docling image for vulnerabilities\tsuccess",
+                  "17\tRun actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\tsuccess",
+                  "18\tAssess container configuration\tsuccess"
+              ]
+}
