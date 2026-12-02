@@ -92,7 +92,20 @@ jobs:
       # lock or verification step. There is no tool cache here - each run
       # downloads, verifies, and discards the archive, so a stale or tampered
       # cached binary can never be used.
+      #
+      # Provenance, in preference order, as far as each publisher supports it:
+      #   * syft 1.57.0 publishes an immutable release, a Sigstore-signed
+      #     checksum file, and a GitHub build-provenance attestation (SLSA
+      #     release/v0.2) that lists every asset digest. Verified here, so the
+      #     chain is publisher identity -> attested digest -> committed digest.
+      #   * gitleaks 8.30.1 publishes no signature and no attestation, and the
+      #     release API reports `immutable=false`. Its identity is bound by the
+      #     GitHub-recorded asset digest reported by the release API, compared
+      #     against the committed SHA-256 literal - the only anchor the publisher
+      #     offers. That residual authenticity gap is an explicit owner decision.
       - name: Install pinned, checksum-verified scanners
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TMP="$(mktemp -d)"
@@ -116,12 +129,45 @@ jobs:
           GITLEAKS_ASSET="gitleaks_${GITLEAKS_VERSION}_${GITLEAKS_ARCH}.tar.gz"
           SYFT_VERSION=1.57.0
           SYFT_ASSET="syft_${SYFT_VERSION}_${SYFT_ARCH}.tar.gz"
+
+          # Read the digest GitHub recorded for an uploaded asset. Fails closed
+          # when the release, the asset, or its digest cannot be resolved.
+          recorded_digest() {
+            digest=$(gh api "repos/$1/releases/tags/$2" \
+              --jq ".assets[] | select(.name == \"$3\") | .digest")
+            if [ -z "$digest" ] || [ "$digest" = "null" ]; then
+              echo "FAIL: no recorded digest for $1 $2 asset $3" >&2
+              exit 1
+            fi
+            printf '%s\n' "$digest"
+          }
+
+          # gitleaks: recorded digest must equal the committed literal.
+          if [ "sha256:${GITLEAKS_SHA256}" != "$(recorded_digest gitleaks/gitleaks "v${GITLEAKS_VERSION}" "$GITLEAKS_ASSET")" ]; then
+            echo "FAIL: committed gitleaks digest does not match the recorded release asset digest" >&2
+            exit 1
+          fi
           curl -fsSL -o "$TMP/$GITLEAKS_ASSET" \
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GITLEAKS_ASSET}"
           echo "${GITLEAKS_SHA256}  $TMP/$GITLEAKS_ASSET" | sha256sum -c -
+
+          # syft: immutable release, recorded digest, and signed attestation.
+          if [ "$(gh api repos/anchore/syft/releases/tags/v${SYFT_VERSION} --jq '.immutable')" != "true" ]; then
+            echo "FAIL: syft release v${SYFT_VERSION} is not immutable; refusing a mutable asset" >&2
+            exit 1
+          fi
+          if [ "sha256:${SYFT_SHA256}" != "$(recorded_digest anchore/syft "v${SYFT_VERSION}" "$SYFT_ASSET")" ]; then
+            echo "FAIL: committed syft digest does not match the recorded release asset digest" >&2
+            exit 1
+          fi
           curl -fsSL -o "$TMP/$SYFT_ASSET" \
             "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${SYFT_ASSET}"
+          # The attestation is signed by the syft release workflow on the GitHub
+          # Actions OIDC issuer; verification fails closed on a missing, tampered
+          # or wrong-repository attestation.
+          gh attestation verify "$TMP/$SYFT_ASSET" --repo anchore/syft
           echo "${SYFT_SHA256}  $TMP/$SYFT_ASSET" | sha256sum -c -
+
           tar -xzf "$TMP/$GITLEAKS_ASSET" -C "$TMP" gitleaks
           tar -xzf "$TMP/$SYFT_ASSET" -C "$TMP" syft
           install -m 0755 "$TMP/gitleaks" /usr/local/bin/gitleaks

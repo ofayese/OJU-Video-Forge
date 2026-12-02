@@ -106,3 +106,209 @@ def test_install_failure_is_visible():
     # Version banners prove the binary runs; a broken archive fails the step.
     assert "gitleaks version" in script
     assert "syft version" in script
+
+
+def test_committed_digest_is_cross_checked_against_the_recorded_asset():
+    """The committed literal must be compared to the digest GitHub recorded.
+
+    A checksum alone proves what bytes were intended; comparing it to the
+    publisher's recorded asset digest binds it to the artefact the publisher
+    actually uploaded, and fails closed if the release asset is replaced.
+    """
+    script = _install_script()
+    assert "releases/tags" in script
+    assert ".digest" in script
+    assert "recorded_digest" in script
+    # Both tools are cross-checked, not just one.
+    assert script.count("recorded_digest ") >= 2
+    # A missing digest must abort rather than proceed unverified.
+    assert 'no recorded digest' in script
+
+
+def test_syft_provenance_is_verified_and_fails_closed():
+    """syft publishes an immutable release and a signed build attestation.
+
+    Both are enforced here; gitleaks publishes neither, so its residual
+    authenticity gap is an explicit owner decision rather than an assumption.
+    """
+    script = _install_script()
+    assert "gh attestation verify" in script, (
+        "syft build provenance must be verified, not merely checksummed"
+    )
+    assert "--repo anchore/syft" in script
+    assert "immutable" in script, (
+        "the syft release must be required to be immutable"
+    )
+    # The attestation check must precede extraction.
+    assert script.index("gh attestation verify") < script.index("tar -xzf")
+
+
+def test_install_step_declares_a_token_for_release_metadata():
+    """Reading release metadata needs an authenticated API call.
+
+    Without GH_TOKEN the step would fall back to unauthenticated access and
+    rate-limit; the token is scoped to the default read-only permissions.
+    """
+    steps = _install_steps()
+    assert steps[0].get("env", {}).get("GH_TOKEN"), (
+        "the install step must pass GH_TOKEN for release metadata lookups"
+    )
+    wf = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert wf["permissions"]["contents"] == "read"
+
+# ---------------------------------------------------------------------------
+# Negative tests: run the step's real shell logic with a fake `gh`/`curl` so a
+# wrong digest, a mutable release, a replaced asset, or a missing digest each
+# abort the step. Executed in the pinned gitleaks container, which is the Linux
+# shell the workflow actually uses; skipped when Docker is unavailable.
+# ---------------------------------------------------------------------------
+import os
+import shutil
+import subprocess
+
+import pytest
+
+DOCKER = shutil.which("docker")
+LINUX_IMAGE = os.environ.get("CI_SHELL_IMAGE", "ghcr.io/gitleaks/gitleaks:v8.30.1")
+
+pytestmark_bash = pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+
+
+def _install_body() -> str:
+    """The step's `run:` block (the CI env preamble is supplied by the driver)."""
+    return _install_script()
+
+
+def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
+                   attest_ok: bool = True) -> subprocess.CompletedProcess:
+    """Execute the installer in Linux with stubbed `gh`, `curl`, `sha256sum`, `tar`.
+
+    ``recorded`` is the digest the fake GitHub API reports for the asset. The
+    fake ``sha256sum`` accepts only ``$FAKE_ACCEPT`` (the committed literal), so
+    a digest swap is detectable, and the fake ``gh`` mimics the release API.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    def stub(name: str, body: str) -> None:
+        # LF endings: a CRLF shebang line makes the kernel unusable in Linux.
+        (bin_dir / name).write_text(body, encoding="utf-8", newline="\n")
+
+    stub(
+        "gh",
+        "#!/bin/sh\n"
+        "if [ \"$1\" = attestation ]; then\n"
+        f"  {'exit 0' if attest_ok else 'echo unverified >&2; exit 1'}\n"
+        "fi\n"
+        "if [ \"$1\" = api ]; then\n"
+        "  case \"$2\" in\n"
+        "    *releases/tags/*)\n"
+        "      case \"$4\" in\n"
+        "        *.immutable*) printf '%s\\n' \"$FAKE_IMMUTABLE\" ;;\n"
+        "        *) case \"$2\" in *gitleaks*) printf '%s\\n' \"$FAKE_GITLEAKS\" ;; "
+        "*) printf '%s\\n' \"$FAKE_RECORDED\" ;; esac ;;\n"
+        "      esac\n"
+        "      exit 0 ;;\n"
+        "  esac\n"
+        "fi\n"
+        "exit 1\n"
+    )
+    stub(
+        "curl",
+        "#!/bin/sh\n"
+        "while [ $# -gt 0 ]; do\n"
+        "  case \"$1\" in -o) shift; out=\"$1\" ;; esac\n"
+        "  shift\n"
+        "done\n"
+        "printf 'archive' > \"$out\"\n"
+    )
+    stub(
+        "sha256sum",
+        "#!/bin/sh\n"
+        "line=$(cat)\n"
+        "expected=$(printf '%s' \"$line\" | cut -d' ' -f1)\n"
+        "if [ \"$expected\" = \"$FAKE_ACCEPT\" ] || [ \"$expected\" = \"$FAKE_ACCEPT_SYFT\" ]; then "
+        "echo \"$line: OK\"; exit 0; fi\n"
+        "echo \"checksum mismatch\" >&2; exit 1\n"
+    )
+    stub("tar", "#!/bin/sh\nexit 0\n")
+    stub("install", "#!/bin/sh\nexit 0\n")
+    stub("gitleaks", "#!/bin/sh\necho gitleaks 8.30.1\n")
+    stub("syft", "#!/bin/sh\necho syft 1.57.0\n")
+    for name in os.listdir(bin_dir):
+        os.chmod(bin_dir / name, 0o755)
+
+    script = tmp_path / "install.sh"
+    text = _install_body().replace(
+        "set -euo pipefail", "set -eu"  # /bin/sh on the stubbed image is not bash
+    )
+    script.write_text(text, encoding="utf-8", newline="\n")
+    # tmp_path is mounted at /stub inside the container; the stubs live beside it.
+    driver = (
+        "cp /stub/install.sh /tmp/install.sh; "
+        "PATH=/stub/bin:$PATH; export PATH; "
+        f"FAKE_RECORDED='{recorded}' FAKE_IMMUTABLE='{immutable}' "
+        "FAKE_GITLEAKS='sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "
+        "FAKE_ACCEPT='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "
+        "FAKE_ACCEPT_SYFT='9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704'; "
+        "export FAKE_RECORDED FAKE_IMMUTABLE FAKE_GITLEAKS FAKE_ACCEPT FAKE_ACCEPT_SYFT; "
+        "mkdir -p /tmp/tool; chmod 0777 /tmp/tool; "
+        "sed -i 's#/usr/local/bin#/tmp/tool#g' /tmp/install.sh; "
+        "/bin/sh /tmp/install.sh"
+    )
+    return subprocess.run(
+        ["docker", "run", "--rm", "--entrypoint", "/bin/sh",
+         "-v", f"{tmp_path.resolve()}:/stub",
+         LINUX_IMAGE, "-c", driver],
+        capture_output=True, text=True,
+    )
+
+
+GOOD = "sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+
+@pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+def test_negative_wrong_committed_digest_is_rejected(tmp_path):
+    # The recorded digest differs from the committed literal -> abort before any
+    # download. Fake sha256sum would also reject, but the cross-check fires first.
+    result = _run_installer(tmp_path, recorded="sha256:" + "ab" * 32)
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "does not match the recorded release asset digest" in result.stderr
+
+
+@pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+def test_negative_mutable_syft_release_is_rejected(tmp_path):
+    # ASCII "true" is required; anything else (e.g. a mutable release) aborts.
+    result = _run_installer(tmp_path, recorded=GOOD, immutable="false")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "immutable" in result.stderr
+
+
+@pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+def test_negative_unverified_attestation_is_rejected(tmp_path):
+    result = _run_installer(tmp_path, recorded=GOOD, attest_ok=False)
+    assert result.returncode != 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+def test_negative_missing_recorded_digest_is_rejected(tmp_path):
+    result = _run_installer(tmp_path, recorded="")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "no recorded digest" in result.stderr
+
+
+@pytest.mark.skipif(DOCKER is None, reason="docker is not available")
+def test_positive_control_installer_succeeds_when_everything_matches(tmp_path):
+    """Control: with correct digests, immutable release, and attestation, it passes.
+
+    Without this, the negative tests above could pass simply because the harness
+    is broken rather than because the specific check fired.
+    """
+    result = _run_installer(
+        tmp_path,
+        recorded="sha256:9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704",
+        immutable="true", attest_ok=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "gitleaks 8.30.1" in result.stdout
+    assert "syft 1.57.0" in result.stdout

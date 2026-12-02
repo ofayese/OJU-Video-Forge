@@ -215,3 +215,49 @@ is not immutable, so for gitleaks the model remains checksum-only.
    record gitleaks as an accepted authenticity gap.
 
 This proposal is **not** an approval of either option.
+
+## Closure-pass hardening (2026-12-02, later same day)
+
+The earlier implementation verified a committed SHA-256 only. That proves *which
+bytes were intended*; it does not bind them to the publisher. This pass adds the
+strongest check each publisher actually supports, verified live against the
+GitHub API on 2026-12-02.
+
+### What each publisher offers (verified, not assumed)
+
+| Tool | Release `immutable` | Signed checksum | Build-provenance attestation | What we now enforce |
+| --- | --- | --- | --- | --- |
+| gitleaks 8.30.1 | **`false`** | none | none | asset `digest` recorded by GitHub API == committed SHA-256 |
+| syft 1.57.0 | **`true`** | Sigstore bundle on `syft_1.57.0_checksums.txt` | **yes** — `gh attestation verify` succeeds (SLSA `release/v0.2`, subject digest == committed) | `immutable == true` **and** `gh attestation verify --repo anchore/syft` **and** recorded digest == committed **and** `sha256sum -c` |
+
+- `gh api repos/gitleaks/gitleaks/releases/tags/v8.30.1 --jq .immutable` →
+  `false`; every asset carries a `digest` (e.g.
+  `sha256:551f6fc8…2470eb` == the committed literal).
+- `gh api repos/anchore/syft/releases/tags/v1.57.0 --jq .immutable` → `true`.
+- `gh attestation verify syft_1.57.0_linux_amd64.tar.gz --repo anchore/syft` →
+  verified; the DSSE payload's subject digest is
+  `9c077a7d…a2a704`, the committed literal.
+- `cosign` is **not** on the `ubuntu-24.04` runner image, so the step uses
+  `gh attestation verify` (gh is preinstalled) instead of `cosign verify-blob`.
+  The workflow does not install cosign just for this.
+
+### Negative tests (executed, see `tests/test_ci_scanner_install.py`)
+
+The installer's real `run:` block is executed in a Linux container with stubbed
+`gh`/`curl`/`sha256sum`/`tar`:
+
+- wrong committed digest → fails ("does not match the recorded release asset digest");
+- mutable syft release → fails ("not immutable");
+- unverified attestation → fails;
+- missing recorded digest → fails ("no recorded digest");
+- control: correct digests + immutable + attested → succeeds.
+
+### Residual owner decision
+
+For **gitleaks** there is no publisher signature and the release is not
+`immutable`. GitHub's recorded per-asset `digest` (which is where the committed
+literal comes from) is the strongest anchor available, but it is still
+same-origin. This remains `OWNER_APPROVAL_REQUIRED`: either accept the
+checksum+recorded-digest model, or move to a distribution that provides
+immutability (e.g. a signed package repository) in a follow-up. The agent does
+**not** mark the installer approved.
