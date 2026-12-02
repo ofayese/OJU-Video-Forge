@@ -163,6 +163,43 @@ def test_clear_releases_entries(monkeypatch):
     assert len(sp.KOKORO_PIPELINES) == 0
 
 
+def test_clear_waits_for_inflight_load(monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+    clearing = threading.Event()
+    cleared = threading.Event()
+    cache = sp._PipelineCache()
+
+    def load(*args):
+        started.set()
+        assert release.wait(5)
+        return object(), _FakePipeline("loaded")
+
+    def clear():
+        clearing.set()
+        cache.clear()
+        cleared.set()
+
+    monkeypatch.setattr(sp, "load_kokoro_pipeline", load)
+    loader = threading.Thread(target=cache.get, args=(sp.Path("/m"), "repo", "a"))
+    loader.start()
+    clearer = threading.Thread(target=clear)
+    try:
+        assert started.wait(5)
+        clearer.start()
+        assert clearing.wait(5)
+        assert not cleared.wait(0.1)
+    finally:
+        release.set()
+        loader.join(5)
+        if clearer.ident is not None:
+            clearer.join(5)
+    assert not loader.is_alive()
+    assert not clearer.is_alive()
+    assert cleared.is_set()
+    assert len(cache) == 0
+
+
 # ---------------------------------------------------------------------------
 # Bounded segmentation: the cancellation granularity
 # ---------------------------------------------------------------------------
@@ -210,6 +247,12 @@ def test_no_punctuation_paragraph_still_splits_on_whitespace():
 def test_invalid_limit_is_rejected():
     with pytest.raises(sp.SpeechError):
         sp.kokoro_split_text("anything", limit=0)
+
+
+def test_long_token_is_rejected_without_splitting():
+    with pytest.raises(sp.SpeechError, match="tts_chunk_too_long"):
+        sp.kokoro_split_text("abcdefghijk next", limit=10)
+    assert sp.kokoro_split_text("abcdefghij next", limit=10) == "abcdefghij\nnext"
 
 
 def test_segmentation_is_stable_across_calls():

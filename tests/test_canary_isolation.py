@@ -209,4 +209,3 @@ def test_claim_uses_its_own_session_and_commits_explicitly():
     assert "with SessionLocal() as db:" in source
     assert "with_for_update()" in source
     assert "db.commit()" in source
-
