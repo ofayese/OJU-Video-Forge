@@ -90,9 +90,9 @@ def test_queue_name_is_pinned(monkeypatch):
     monkeypatch.setenv("OJU_CANARY_TELEMETRY_SEQUENCE", "1")
     import importlib
 
-    import app.canary_worker as module
-
     with pytest.raises(SystemExit):
+        import app.canary_worker as module
+
         importlib.reload(module)
 
 
@@ -209,4 +209,3 @@ def test_claim_uses_its_own_session_and_commits_explicitly():
     assert "with SessionLocal() as db:" in source
     assert "with_for_update()" in source
     assert "db.commit()" in source
-

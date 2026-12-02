@@ -344,7 +344,9 @@ def kokoro_split_text(text: str, limit: int = KOKORO_MAX_SEGMENT_CHARS) -> str:
                 cut = found[-1]
                 break
         if cut == -1:
-            # No usable boundary (one very long token): hard cut.
+            # An exact-limit token may end here, but never split inside a word.
+            if not text[start + limit].isspace():
+                raise SpeechError("tts_chunk_too_long")
             cut = limit
         pieces.append(text[start:start + cut].strip())
         start += cut
