@@ -67,7 +67,19 @@ RUN apt-get update \
     zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
  && rm -rf /var/lib/apt/lists/* \
+ # The service account is created before the removal below, because
+ # groupadd/useradd come from `passwd`.
  && groupadd --gid 10001 forge && useradd --uid 10001 --gid 10001 --create-home forge \
+ # Runtime packages with no consumer in this image: no interactive login, no
+ # later shadow-account edits, no ncurses terminal UI. They are essential-class
+ # for apt's resolver, so they are removed at the dpkg level. Verified in
+ # container probes (probe 61/71): ffmpeg, espeak-ng, python ssl/curses and the
+ # python-soundfile WAV write path all still work afterwards. These removals do
+ # NOT touch libmount1/libblkid1 etc.; libglib2.0 (linked by ffmpeg) needs them.
+ # Evidence: docs/reviews/REMEDIATION-2026-12-02.md
+ && dpkg --remove --force-depends --force-remove-protected --force-remove-essential \
+      login passwd login.defs adduser ncurses-bin \
+ && dpkg --configure -a \
  && mkdir -p /artifacts/projects /models/asr /usr/share/fonts/dejavu \
  && ln -s /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf /usr/share/fonts/dejavu/DejaVuSans.ttf \
  && chown -R forge:forge /artifacts

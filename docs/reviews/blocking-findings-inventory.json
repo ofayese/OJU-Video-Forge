@@ -1019,5 +1019,46 @@
     "resolved_by_removal": 16,
     "method": "Rebuilt image with those packages purged, then rescanned with the same Trivy version and DB. Worker verified functional: app.worker import, FFmpeg, eSpeak NG, soundfile, _ssl, curses.",
     "not_remotely_sufficient": "45 HIGH remain; no supported trixie fix exists for any of them."
+  },
+  "verified_baseline_2026_12_02": {
+    "status": "SUPERSEDES removal_evidence above",
+    "image": "ovf-narration:remediated",
+    "oci_revision": "07861ae0b06ac0d93508a88acadc671dac8d931c",
+    "scanner": "trivy 0.76.2",
+    "baseline_scan": {
+      "image": "oju-narration-hardened:candidate",
+      "high": 61,
+      "critical": 0,
+      "total": 61
+    },
+    "remediated_scan": {
+      "high": 56,
+      "critical": 0,
+      "total": 56
+    },
+    "packages_actually_removed": [
+      "login",
+      "passwd",
+      "login.defs",
+      "adduser",
+      "ncurses-bin"
+    ],
+    "findings_removed": 5,
+    "removed_findings": [
+      {"cve": "CVE-2025-69720", "component": "ncurses-bin"},
+      {"cve": "CVE-2026-76642", "component": "login"},
+      {"cve": "CVE-2026-78408", "component": "login"},
+      {"cve": "CVE-2026-78409", "component": "login"},
+      {"cve": "CVE-2026-78410", "component": "login"}
+    ],
+    "findings_added": 0,
+    "not_removable_after_probe": {
+      "libsmartcols1": "Depends on libmount1 chain; util-linux source package still linked via libmount1 that libglib2.0 requires",
+      "liblastlog2-2": "same util-linux group",
+      "libx11-data": "libx11-6 Depends libx11-data; removal cascades libpulse0 -> libpcaudio0 -> espeak-ng (required)",
+      "openssl-provider-legacy": "libssl3t64/openssl still required; provider shares source package"
+    },
+    "prior_claim_correction": "The removal_evidence above (61 -> 45) is NOT reproducible. Measured result is 61 -> 56. Only ncurses-bin and the login stack were actually removable; the util-linux and libx11 families cannot be removed without breaking ffmpeg/espeak-ng.",
+    "evidence": "docs/reviews/REMEDIATION-2026-12-02.md and docs/reviews/residual-vulnerability-register-2026-12-02.md"
   }
 }
