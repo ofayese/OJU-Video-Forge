@@ -27,7 +27,9 @@ import json
 import math
 import re
 import shutil
+import threading
 import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal
@@ -66,9 +68,122 @@ KOKORO_MANIFEST = "provisioning.json"
 # Kokoro's own output rate. The shared finaliser resamples to
 # ``NARRATION_SAMPLE_RATE``, so this is recorded, never assumed downstream.
 KOKORO_SAMPLE_RATE = 24000
-# KPipeline.split_pattern default: one sentence-boundary chunk per generator
-# step. Naming it explicitly keeps the per-chunk ``check()`` hook meaningful.
-KOKORO_SPLIT_PATTERN = r"\n+"
+# Segmentation for the generator. Kokoro emits one audio chunk per match, and the
+# cancellation hook runs between chunks, so this pattern IS the cancellation
+# granularity. Splitting on newlines alone meant an unbroken paragraph became a
+# single step that could not be interrupted. Splitting on sentence ends keeps
+# ordering and content identical while giving a bounded step size.
+KOKORO_SPLIT_PATTERN = r"\n+|(?<=[.!?])\s+"
+# A single segment longer than this (no sentence punctuation at all) is
+# additionally chunked on clause punctuation, then on whitespace, so the
+# worst-case time between cancellation checks stays bounded.
+KOKORO_MAX_SEGMENT_CHARS = 400
+
+
+# --------------------------------------------------------------------------
+# Model lifetime
+# --------------------------------------------------------------------------
+
+
+def load_kokoro_pipeline(
+    model_dir: Path, repo_id: str, language_code: str,
+) -> tuple[object, object]:
+    """Build one ``(KModel, KPipeline)`` pair from provisioned files only.
+
+    Module level and free of provider state so the process-wide cache can key on
+    exactly the inputs that change the weights or the runtime behaviour:
+    resolved model directory, declared repo id, and the G2P language code
+    (Kokoro ships separate British/American G2P graphs).
+
+    Nothing is fetched: KModel is constructed from the local checkpoint and
+    config, and ``device='cpu'`` is explicit so a GPU host never silently takes
+    the CUDA path and bypasses the worker's admission rules.
+    """
+    from kokoro import KPipeline
+    from kokoro.model import KModel
+
+    model = KModel(repo_id=repo_id, config=str(model_dir / KOKORO_CONFIG),
+                   model=str(model_dir / KOKORO_WEIGHTS)).to("cpu").eval()
+    pipeline = KPipeline(lang_code=language_code, repo_id=repo_id,
+                         model=model, device="cpu")
+    return model, pipeline
+
+
+class _PipelineCache:
+    """Process-local cache of initialized Kokoro pipelines.
+
+    A narration job synthesizes one segment at a time, and each segment used to
+    build a fresh ``KModel`` + ``KPipeline`` - re-reading ~330 MB of weights and
+    re-allocating torch state per sentence. This keeps the initialized pair alive
+    for the life of the worker process instead.
+
+    Safety properties:
+
+    * **Single-flight.** A per-key lock means concurrent callers wait for the
+      first initialization rather than each building their own copy (which would
+      multiply peak RSS by the concurrency factor).
+    * **Failure does not poison.** The entry is only published after successful
+      construction, so a failed load leaves the cache empty and the next attempt
+      retries rather than caching a broken object.
+    * **Bounded.** At most ``max_entries`` pipelines are retained, evicted LRU.
+      The keys are narrow (model dir, repo, language), so real workloads use one
+      or two entries; the bound exists so a pathological input cannot grow it.
+    * **No shared mutable generation state.** ``KPipeline`` is reused only as an
+      initialized model wrapper; each synthesis call gets its own generator from
+      ``pipeline(...)``, which is what carries per-request state. Callers never
+      share a generator.
+    * **Explicit shutdown.** ``clear()`` drops references so a worker that is
+      shutting down (or recycling a model) releases the weights.
+    """
+
+    def __init__(self, max_entries: int = 2):
+        if max_entries < 1:
+            raise ValueError("max_entries must be >= 1")
+        self._max_entries = max_entries
+        self._entries: OrderedDict[tuple[str, str, str], object] = OrderedDict()
+        self._locks: dict[tuple[str, str, str], threading.Lock] = {}
+        self._guard = threading.Lock()
+        self.initializations = 0  # observed by tests and diagnostics
+
+    def _lock_for(self, key: tuple[str, str, str]) -> threading.Lock:
+        with self._guard:
+            lock = self._locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[key] = lock
+            return lock
+
+    def get(self, model_dir: Path, repo_id: str, language_code: str):
+        key = (str(model_dir), repo_id, language_code)
+        with self._lock_for(key), self._guard:
+            cached = self._entries.get(key)
+            if cached is not None:
+                self._entries.move_to_end(key)
+                return cached
+            _model, pipeline = load_kokoro_pipeline(model_dir, repo_id, language_code)
+            self.initializations += 1
+            self._entries[key] = pipeline
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_entries:
+                self._entries.popitem(last=False)
+            return pipeline
+
+    def clear(self) -> None:
+        """Drop retained pipelines and their locks, and reset the counter.
+
+        ``initializations`` is diagnostic state for tests and for the worker's
+        shutdown log, not a lifetime statistic, so it resets with the cache.
+        """
+        with self._guard:
+            self._entries.clear()
+            self._locks.clear()
+            self.initializations = 0
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+
+KOKORO_PIPELINES = _PipelineCache()
 
 CATALOG_SCHEMA_VERSION = 1
 
@@ -193,6 +308,54 @@ def chunk_text(text: str, limit: int) -> list[str]:
     if any(len(chunk) > limit for chunk in chunks):
         raise SpeechError("tts_chunk_too_long")
     return chunks
+
+
+def kokoro_split_text(text: str, limit: int = KOKORO_MAX_SEGMENT_CHARS) -> str:
+    """Insert segment boundaries so no generator step is unboundedly long.
+
+    Kokoro applies ``split_pattern`` greedily, so a paragraph with no sentence
+    punctuation still becomes one long step and the cancellation hook cannot run
+    inside it. This rewrites the text so that every segment is at most ``limit``
+    characters, preferring, in order:
+
+      1. existing sentence ends (``.``, ``!``, ``?``)
+      2. clause punctuation (``;``, ``:``, ``,``)
+      3. a whitespace boundary
+
+    A newline is inserted at each chosen boundary, which is a separator the G2P
+    already treats as a pause. The words themselves are never altered,
+    reordered or dropped - only explicit separators are added, so the spoken
+    content and its provenance are unchanged.
+    """
+    if limit < 1:
+        raise SpeechError("tts_kokoro_split_limit_invalid")
+    if len(text) <= limit:
+        return text
+
+    pieces: list[str] = []
+    start = 0
+    length = len(text)
+    while length - start > limit:
+        window = text[start:start + limit]
+        cut = -1
+        for pattern in (r"[.!?]+\s+", r"[;:,]\s+", r"\s+"):
+            found = [match.end() for match in re.finditer(pattern, window)]
+            if found:
+                cut = found[-1]
+                break
+        if cut == -1:
+            # An exact-limit token may end here, but never split inside a word.
+            if not text[start + limit].isspace():
+                raise SpeechError("tts_chunk_too_long")
+            cut = limit
+        pieces.append(text[start:start + cut].strip())
+        start += cut
+        while start < length and text[start].isspace():
+            start += 1
+    tail = text[start:].strip()
+    if tail:
+        pieces.append(tail)
+    return "\n".join(part for part in pieces if part)
 
 
 def words_per_minute(rate: int, native_wpm: float) -> float:
@@ -698,11 +861,6 @@ class KokoroProvider(SpeechProvider):
             # Provisioned weights without the requested voice: refuse rather
             # than let the upstream library fetch the pack from the Hub.
             raise SpeechError("tts_kokoro_voice_missing")
-        try:
-            from kokoro import KPipeline
-            from kokoro.model import KModel
-        except Exception as exc:  # pragma: no cover - runtime guard
-            raise SpeechError("tts_kokoro_runtime_missing") from exc
         # Kokoro's own language-code convention (misaki G2P language).
         language_code = "b" if kokoro_accent(request.voice) == "en-GB" else "a"
         speed = words_per_minute(request.rate, self.native_wpm)
@@ -712,26 +870,29 @@ class KokoroProvider(SpeechProvider):
         model_file = self._model_file()
         assert model_file is not None  # status() proved it exists
         try:
-            # The model is constructed from the provisioned files only: with no
-            # Hub lookup there is nothing KModel can download. The voice is
-            # likewise the provisioned path, not a Hub name. ``device='cpu'`` is
-            # explicit so a GPU host never silently takes the CUDA path and
-            # bypasses the worker's admission rules.
-            model = KModel(repo_id=request.model, config=str(self.model_dir / KOKORO_CONFIG),
-                           model=str(model_file)).to("cpu").eval()
-            pipeline = KPipeline(lang_code=language_code, repo_id=request.model,
-                                 model=model, device="cpu")
+            # Reuse the initialized pipeline for this process. The cache keys on
+            # (model dir, repo id, language code), so switching voice inside the
+            # same language does NOT reload the weights - only the per-request
+            # voice pack passed to ``pipeline(...)`` changes.
+            pipeline = KOKORO_PIPELINES.get(
+                self.model_dir, request.model, language_code)
+        except SpeechError:
+            raise
         except Exception as exc:  # pragma: no cover - mirrors the upstream load path
             raise SpeechError("tts_kokoro_load_failed") from exc
         buffers = []
+        # Bound every generator step before it reaches the pipeline, so a
+        # paragraph with no punctuation cannot become one uninterruptible step.
+        # The rewrite only adds separators; words and order are unchanged.
+        bounded_text = kokoro_split_text(request.spoken_text)
         # ``check()`` is the caller's cancellation hook and sits outside the
         # model-error boundary below, so whatever it raises (job cancellation,
         # heartbeat failure) propagates unchanged and is never re-labelled as a
         # generation failure.
         try:
-            # One generator step per sentence chunk, so the cancellation hook
-            # runs between chunks rather than only once before the whole text.
-            results = pipeline(request.spoken_text, voice=str(voice_file), speed=speed,
+            # One generator step per segment, so the cancellation hook runs
+            # between segments rather than only once before the whole text.
+            results = pipeline(bounded_text, voice=str(voice_file), speed=speed,
                                split_pattern=KOKORO_SPLIT_PATTERN)
         except Exception as exc:
             raise SpeechError("tts_kokoro_generation_failed") from exc
