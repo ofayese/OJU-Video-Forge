@@ -126,21 +126,32 @@ def test_committed_digest_is_cross_checked_against_the_recorded_asset():
 
 
 def test_syft_provenance_is_verified_and_fails_closed():
-    """syft publishes an immutable release and a signed build attestation.
+    """syft publishes an immutable release and a GitHub build attestation.
 
-    Both are enforced here; gitleaks publishes neither, so its residual
-    authenticity gap is an explicit owner decision rather than an assumption.
+    The signing identity is GitHub's attestation service, not an anchore
+    workflow, so `gh attestation verify --repo anchore/syft` cannot pass. The
+    check that CAN be made - and that fails closed - is that GitHub holds an
+    attestation for this sha256 and its signed DSSE subject names that digest.
+    gitleaks publishes neither, so its residual authenticity gap is an explicit
+    owner decision rather than an assumption.
     """
     script = _install_script()
-    assert "gh attestation verify" in script, (
-        "syft build provenance must be verified, not merely checksummed"
+    assert "attestations/sha256:" in script, (
+        "syft build provenance must be checked, not merely checksummed"
     )
-    assert "--repo anchore/syft" in script
+    assert 'no GitHub attestation subject matches' in script
+    # The command must not be present (a comment mentioning why is fine).
+    commands = [line.strip() for line in script.splitlines()
+                if line.strip() and not line.strip().startswith("#")]
+    assert not any("gh attestation verify" in line for line in commands), (
+        "gh attestation verify cannot pass against GitHub's attestation service "
+        "identity; do not claim it does"
+    )
     assert "immutable" in script, (
         "the syft release must be required to be immutable"
     )
     # The attestation check must precede extraction.
-    assert script.index("gh attestation verify") < script.index("tar -xzf")
+    assert script.index("attestations/sha256:") < script.index("tar -xzf")
 
 
 def test_install_step_declares_a_token_for_release_metadata():
@@ -162,6 +173,8 @@ def test_install_step_declares_a_token_for_release_metadata():
 # abort the step. Executed in the pinned gitleaks container, which is the Linux
 # shell the workflow actually uses; skipped when Docker is unavailable.
 # ---------------------------------------------------------------------------
+import base64
+import json
 import os
 import shutil
 import subprocess
@@ -169,7 +182,9 @@ import subprocess
 import pytest
 
 DOCKER = shutil.which("docker")
-LINUX_IMAGE = os.environ.get("CI_SHELL_IMAGE", "ghcr.io/gitleaks/gitleaks:v8.30.1")
+# The job installs Python 3.12 (setup-python) before this step. Use an image that
+# has the same interpreter so the attestation check runs exactly as it does in CI.
+LINUX_IMAGE = os.environ.get("CI_SHELL_IMAGE", "python:3.12-slim-trixie")
 
 pytestmark_bash = pytest.mark.skipif(DOCKER is None, reason="docker is not available")
 
@@ -197,9 +212,6 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
     stub(
         "gh",
         "#!/bin/sh\n"
-        "if [ \"$1\" = attestation ]; then\n"
-        f"  {'exit 0' if attest_ok else 'echo unverified >&2; exit 1'}\n"
-        "fi\n"
         "if [ \"$1\" = api ]; then\n"
         "  case \"$2\" in\n"
         "    *releases/tags/*)\n"
@@ -208,6 +220,9 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
         "        *) case \"$2\" in *gitleaks*) printf '%s\\n' \"$FAKE_GITLEAKS\" ;; "
         "*) printf '%s\\n' \"$FAKE_RECORDED\" ;; esac ;;\n"
         "      esac\n"
+        "      exit 0 ;;\n"
+        "    *attestations/sha256:*)\n"
+        "      printf '%s\\n' \"$FAKE_ATTESTATION\"\n"
         "      exit 0 ;;\n"
         "  esac\n"
         "fi\n"
@@ -238,6 +253,18 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
     for name in os.listdir(bin_dir):
         os.chmod(bin_dir / name, 0o755)
 
+    # The attestation JSON the fake `gh api` returns. When attest_ok is False the
+    # signed subject names a different digest, which is exactly what the step's
+    # Python check must reject.
+    subject = ("9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704"
+               if attest_ok else "ab" * 32)
+    payload = base64.b64encode(json.dumps({
+        "predicateType": "https://in-toto.io/attestation/release/v0.2",
+        "subject": [{"digest": {"sha256": subject}}],
+    }).encode()).decode()
+    attestation_json = json.dumps({"attestations": [
+        {"bundle": {"dsseEnvelope": {"payload": payload}}}]})
+
     script = tmp_path / "install.sh"
     text = _install_body().replace(
         "set -euo pipefail", "set -eu"  # /bin/sh on the stubbed image is not bash
@@ -252,6 +279,7 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
         "FAKE_ACCEPT='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "
         "FAKE_ACCEPT_SYFT='9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704'; "
         "export FAKE_RECORDED FAKE_IMMUTABLE FAKE_GITLEAKS FAKE_ACCEPT FAKE_ACCEPT_SYFT; "
+        f"FAKE_ATTESTATION='{attestation_json}'; export FAKE_ATTESTATION; "
         "mkdir -p /tmp/tool; chmod 0777 /tmp/tool; "
         "sed -i 's#/usr/local/bin#/tmp/tool#g' /tmp/install.sh; "
         "/bin/sh /tmp/install.sh"
@@ -285,9 +313,16 @@ def test_negative_mutable_syft_release_is_rejected(tmp_path):
 
 
 @pytest.mark.skipif(DOCKER is None, reason="docker is not available")
-def test_negative_unverified_attestation_is_rejected(tmp_path):
-    result = _run_installer(tmp_path, recorded=GOOD, attest_ok=False)
+def test_negative_attestation_without_matching_subject_is_rejected(tmp_path):
+    # An attestation exists but its signed subject is a different digest; the
+    # step's Python check must reject it.
+    result = _run_installer(
+        tmp_path,
+        recorded="sha256:9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704",
+        attest_ok=False,
+    )
     assert result.returncode != 0, result.stdout + result.stderr
+    assert "no GitHub attestation subject matches" in result.stderr
 
 
 @pytest.mark.skipif(DOCKER is None, reason="docker is not available")

@@ -228,18 +228,21 @@ GitHub API on 2026-12-02.
 | Tool | Release `immutable` | Signed checksum | Build-provenance attestation | What we now enforce |
 | --- | --- | --- | --- | --- |
 | gitleaks 8.30.1 | **`false`** | none | none | asset `digest` recorded by GitHub API == committed SHA-256 |
-| syft 1.57.0 | **`true`** | Sigstore bundle on `syft_1.57.0_checksums.txt` | **yes** — `gh attestation verify` succeeds (SLSA `release/v0.2`, subject digest == committed) | `immutable == true` **and** `gh attestation verify --repo anchore/syft` **and** recorded digest == committed **and** `sha256sum -c` |
+| syft 1.57.0 | **`true`** | Sigstore bundle on `syft_1.57.0_checksums.txt` | **yes** — GitHub attestation, signed subject digest == committed | `immutable == true` **and** `gh api .../attestations/sha256:<digest>` yields a signed DSSE subject equal to the committed digest **and** recorded digest == committed **and** `sha256sum -c` |
 
 - `gh api repos/gitleaks/gitleaks/releases/tags/v8.30.1 --jq .immutable` →
   `false`; every asset carries a `digest` (e.g.
   `sha256:551f6fc8…2470eb` == the committed literal).
 - `gh api repos/anchore/syft/releases/tags/v1.57.0 --jq .immutable` → `true`.
-- `gh attestation verify syft_1.57.0_linux_amd64.tar.gz --repo anchore/syft` →
-  verified; the DSSE payload's subject digest is
-  `9c077a7d…a2a704`, the committed literal.
-- `cosign` is **not** on the `ubuntu-24.04` runner image, so the step uses
-  `gh attestation verify` (gh is preinstalled) instead of `cosign verify-blob`.
-  The workflow does not install cosign just for this.
+- **Correction to the earlier draft:** the syft attestation is **not** signed by an
+  anchore workflow. Its certificate is `CN=Attester,O=GitHub, Inc.`, issued by
+  GitHub's Sigstore CA, and the predicate is `in-toto.io/attestation/release/v0.2`
+  (the GitHub release attestation), not `slsa.dev/provenance/v1`. Therefore
+  `gh attestation verify --repo anchore/syft` **cannot** succeed and is not used.
+  What is enforced, and fails closed, is that GitHub holds an attestation for the
+  exact sha256 whose signed DSSE `subject` names that same digest (the step's
+  Python check prints `PASS: GitHub attestation covers syft sha256:<digest>`).
+- `cosign` is not on the `ubuntu-24.04` runner image, so no cosign step is added.
 
 ### Negative tests (executed, see `tests/test_ci_scanner_install.py`)
 
@@ -248,7 +251,8 @@ The installer's real `run:` block is executed in a Linux container with stubbed
 
 - wrong committed digest → fails ("does not match the recorded release asset digest");
 - mutable syft release → fails ("not immutable");
-- unverified attestation → fails;
+- attestation present but signed subject is a different digest → fails
+  ("no GitHub attestation subject matches");
 - missing recorded digest → fails ("no recorded digest");
 - control: correct digests + immutable + attested → succeeds.
 

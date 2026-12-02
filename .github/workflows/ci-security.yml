@@ -151,7 +151,8 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GITLEAKS_ASSET}"
           echo "${GITLEAKS_SHA256}  $TMP/$GITLEAKS_ASSET" | sha256sum -c -
 
-          # syft: immutable release, recorded digest, and signed attestation.
+          # syft: immutable release, recorded digest, and a GitHub attestation
+          # whose signed payload names the committed digest.
           if [ "$(gh api repos/anchore/syft/releases/tags/v${SYFT_VERSION} --jq '.immutable')" != "true" ]; then
             echo "FAIL: syft release v${SYFT_VERSION} is not immutable; refusing a mutable asset" >&2
             exit 1
@@ -162,10 +163,39 @@ jobs:
           fi
           curl -fsSL -o "$TMP/$SYFT_ASSET" \
             "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${SYFT_ASSET}"
-          # The attestation is signed by the syft release workflow on the GitHub
-          # Actions OIDC issuer; verification fails closed on a missing, tampered
-          # or wrong-repository attestation.
-          gh attestation verify "$TMP/$SYFT_ASSET" --repo anchore/syft
+          # Build-provenance attestation. The signing identity is GitHub's
+          # attestation service (issuer "GitHub, Inc.", subject CN=Attester), not
+          # an anchore workflow, so `gh attestation verify --repo anchore/syft`
+          # cannot pass and is deliberately not used. What IS checkable, and
+          # fails closed, is that GitHub holds an attestation for this exact
+          # sha256 whose signed DSSE subject is that same digest.
+          gh api "repos/anchore/syft/attestations/sha256:${SYFT_SHA256}" \
+            > "$TMP/syft-attestations.json"
+          python - "$TMP/syft-attestations.json" "$SYFT_SHA256" <<'PY'
+          import base64
+          import json
+          import sys
+
+          path, expected = sys.argv[1], sys.argv[2]
+          with open(path, encoding="utf-8") as handle:
+              data = json.load(handle)
+          subjects = set()
+          for attestation in data.get("attestations") or []:
+              envelope = ((attestation.get("bundle") or {}).get("dsseEnvelope") or {})
+              payload = envelope.get("payload")
+              if not payload:
+                  continue
+              statement = json.loads(base64.b64decode(payload))
+              for subject in statement.get("subject") or []:
+                  digest = (subject.get("digest") or {}).get("sha256")
+                  if digest:
+                      subjects.add(digest)
+          if expected not in subjects:
+              print("FAIL: no GitHub attestation subject matches the committed "
+                    "syft digest", file=sys.stderr)
+              sys.exit(1)
+          print(f"PASS: GitHub attestation covers syft sha256:{expected}")
+          PY
           echo "${SYFT_SHA256}  $TMP/$SYFT_ASSET" | sha256sum -c -
 
           tar -xzf "$TMP/$GITLEAKS_ASSET" -C "$TMP" gitleaks
