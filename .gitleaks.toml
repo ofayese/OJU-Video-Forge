@@ -1,7 +1,21 @@
 [extend]
 useDefault = true
+
+# SCOPING NOTE (gitleaks >= 8.25)
+# A top-level [[allowlists]] block that only matches on `paths` is a GLOBAL path
+# allowlist: every rule is ignored for that path, so the whole file is skipped
+# and `condition`/`regexTarget` never run. That made the harness-file allowlist
+# behave like "ignore everything in tests/test_acceptance_harness.py", which
+# hid any real secret placed in that file. Every block below therefore sets
+# `targetRules`, so only the named rules are suppressed and the file is still
+# scanned for everything else. Regression: tests/test_gitleaks_allowlist.py.
+
+# The public Debian GPG key fingerprint embedded in archived Trivy image reports
+# is not a credential. Scoped to the rule that misfires on it, and to those files.
 [[allowlists]]
 description = "Allow the public Debian GPG key fingerprint embedded in archived Trivy image reports."
+targetRules = ["generic-api-key"]
+condition = "AND"
 paths = [
   '''(^|/)docs/reviews/evidence/2026-11-09-narration-security/trivy_(results|worker_results)\.json$''',
   '''(^|/)docs/reviews/evidence/2026-11-10-narration-remediation/trivy_(candidate2_strict|candidate1_strict|baseline|candidate2_backport_strict)\.json$''',
@@ -13,17 +27,22 @@ regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
 # Deployment evidence records immutable image identities. Those values are
 # SHA-256 content hashes, not credentials, but the generic-api-key rule matches
 # any long hex run introduced by a key-like name (api_image, api_container_after,
-# worker_image). Exempted ONLY when the detected secret is itself a full SHA-256
-# digest, so an arbitrary high-entropy string in the same file is still reported.
+# worker_image). Exempted ONLY for that rule and ONLY when the detected secret is
+# itself a full SHA-256 digest, so an arbitrary high-entropy string elsewhere in
+# the same file is still reported.
 [[allowlists]]
 description = "Allow bare SHA-256 digests recorded as deployment image identities."
+targetRules = ["generic-api-key"]
 regexTarget = "secret"
 regexes = ['''^(sha256:)?[0-9a-fA-F]{64}$''']
 
 # The acceptance harness sets a deliberately weak, class-scoped password to prove
 # that weak secrets are rejected. It is a literal placeholder, not a credential.
+# Scoped to generic-api-key AND to that path AND to that exact secret value, so a
+# real token in the same file is still reported.
 [[allowlists]]
 description = "Allow the intentional weak-password fixture in the acceptance harness."
+targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''(^|.*/)tests/test_acceptance_harness\.py$''']
 regexTarget = "secret"
