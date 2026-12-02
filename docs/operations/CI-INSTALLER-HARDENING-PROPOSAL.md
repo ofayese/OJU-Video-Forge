@@ -151,3 +151,67 @@ Upgrade procedure: bump the `*_VERSION` variable, replace the matching digest
 from the new release's published checksum list, and open a PR. A version bump
 without a digest change fails the `sha256sum -c` gate, which is the intended
 behaviour.
+
+## Trust-model validation (2026-12-02)
+
+Independently re-checked on the ERE host. Evidence:
+`docs/reviews/evidence/2026-12-02-gitleaks-allowlist/installer-trust-validation.json`
+and `installer-negative-probe.sh`.
+
+### What was verified
+
+- **Pinned versions** — `GITLEAKS_VERSION=8.30.1`, `SYFT_VERSION=1.57.0`; no
+  floating tag, no `go install`.
+- **Download source** — `https://github.com/<org>/<repo>/releases/download/...`,
+  the publishers' own release pages.
+- **Committed digests are correct** — the published `*_checksums.txt` for both
+  releases contain the four digests committed in `ci-security.yml`, byte for
+  byte. The syft amd64 archive was downloaded and hashed locally:
+  31,424,471 B, SHA-256 `9c077a7d…a2a704`, matching the committed literal.
+- **Fail-closed behaviour** — `installer-negative-probe.sh` proves a mismatched
+  digest, a missing asset (curl exit 22 on 404), and an unsupported architecture
+  each abort the step; there is no unverified fallback.
+- **No cache bypass** — archives land in `mktemp -d` and are removed by `trap`;
+  nothing survives to a later run.
+- **Updates are intentional** — the version variable and the digest literal
+  must change together or `sha256sum -c` fails.
+
+### Where download integrity stops and authenticity begins
+
+A SHA-256 literal committed in this repository proves **what bytes** were
+intended. It does not, by itself, prove **who published** them: if a release
+page were compromised, the checksum fetched from that same page would match a
+malicious archive. The two tools differ here:
+
+| Tool | Release immutable | Sigstore / provenance | Authenticity |
+| --- | --- | --- | --- |
+| gitleaks 8.30.1 | **no** (`immutable=false`) | **none** | checksum-only, against a mutable release |
+| syft 1.57.0 | **yes** (`immutable=true`) | signed checksum file | verified |
+
+For syft the checksum file is Sigstore-signed and the signature was checked:
+
+```
+cosign verify-blob syft_checksums.txt \
+  --bundle syft_1.57.0_checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/anchore/syft/' \
+  --certificate-oidc-issuer 'https://token.actions.githubusercontent.com'
+# Verified OK
+```
+
+The signed file contains the committed amd64/arm64 digests, so for syft the
+chain is authenticated end to end (publisher identity → signed digest →
+committed digest → archive). gitleaks offers no Sigstore asset and its release
+is not immutable, so for gitleaks the model remains checksum-only.
+
+### Recommended owner decision
+
+`OWNER_APPROVAL_REQUIRED`. Options:
+
+1. **Adopt as-is** and accept explicitly that gitleaks authenticity rests on a
+   mutable release plus a same-origin checksum.
+2. **Adopt plus harden** — add a `cosign verify-blob` step for syft (v3.0.2 or
+   newer, which parses the current Sigstore bundle; v2.4.1 does not), and either
+   pin gitleaks by artifact digest from a source that supports immutability, or
+   record gitleaks as an accepted authenticity gap.
+
+This proposal is **not** an approval of either option.
