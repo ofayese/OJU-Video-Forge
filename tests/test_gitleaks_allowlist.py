@@ -239,3 +239,144 @@ def test_every_allowlist_block_is_rule_scoped():
         "these allowlists match paths without targetRules, so they skip the "
         f"entire file for every rule: {offenders}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Eight-scenario adversarial coverage matrix.
+#
+# The closure task requires proof that genuine secrets are detected in each of
+# the shapes a path allowlist could accidentally suppress. One synthetic tree is
+# built and scanned with the pinned binary + the repository config; every
+# scenario is asserted independently so a regression names the exact case.
+# ---------------------------------------------------------------------------
+SCENARIO_PAT = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+SCENARIO_AWS = "AKIA" + "QYLPMN5HHHFPZAM2"
+SCENARIO_DIGEST = "sha256:" + "ab" * 32
+SCENARIO_PLACEHOLDER = "pw-" + "secret-" + "12345"
+SCENARIO_GPG = "GPG_KEY=" + "7169605F62C751356D054A26A821E680E5FA6305"
+
+
+def _build_scenarios(root: Path) -> None:
+    def put(rel: str, text: str) -> None:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    # 1. ordinary source file
+    put("app/ordinary.py", f'CLIENT_TOKEN = "{SCENARIO_PAT}"\n')
+    # 2. the previously excluded acceptance harness (a named allowlist path)
+    put("tests/test_acceptance_harness.py",
+        f'PW = "{SCENARIO_PLACEHOLDER}"\nLEAKED = "{SCENARIO_PAT}"\n')
+    # 3. deployment evidence file (digest allowlist lives here)
+    put("deployments/evidence-20261129/deployment-evidence.json",
+        '{"api_image": "%s"}\n{"leaked_token": "%s"}\n'
+        % (SCENARIO_DIGEST, SCENARIO_PAT))
+    # 4. nested directory
+    put("a/b/c/d/nested_secret.py", f'aws_access_key_id = "{SCENARIO_AWS}"\n')
+    # 5. filename similar to an allowlisted path
+    put("tests/test_acceptance_harness.py.bak", f'LEAKED = "{SCENARIO_PAT}"\n')
+    put("docs/reviews/evidence/2026-11-09-narration-security/trivy_results.json.bak",
+        '{"leaked_token": "%s"}\n' % SCENARIO_PAT)
+    # 6. approved placeholder AND a genuine secret in the same file
+    put("docs/reviews/evidence/2026-11-09-narration-security/trivy_results.json",
+        '{"created_by": "ENV %s"}\n{"leak": "%s"}\n' % (SCENARIO_GPG, SCENARIO_PAT))
+    # 7. image digest AND a genuine secret in one file
+    put("deployments/evidence-20261129/mixed.json",
+        '{"api_image": "%s"}\n{"leak": "%s"}\n' % (SCENARIO_DIGEST, SCENARIO_PAT))
+    # 8. newly introduced tracked file
+    put("scripts/new_tool.py", f'GITHUB_TOKEN = "{SCENARIO_PAT}"\n')
+
+
+def _scan_scenarios(root: Path) -> list[dict]:
+    report = root / "report.json"
+    if GITLEAKS_CONTAINER and shutil.which("gitleaks") is None:
+        subprocess.run(
+            ["docker", "run", "--rm", "-v", f"{root}:/probe",
+             "-v", f"{CONFIG}:/cfg/.gitleaks.toml:ro", GITLEAKS_CONTAINER,
+             "dir", "/probe", "--config", "/cfg/.gitleaks.toml",
+             "--report-format", "json", "--report-path", "/probe/report.json",
+             "--redact", "--no-banner"],
+            check=False,
+        )
+    else:
+        subprocess.run(
+            ["gitleaks", "dir", str(root), "--config", str(CONFIG),
+             "--report-format", "json", "--report-path", str(report),
+             "--redact", "--no-banner"],
+            check=False,
+        )
+    return json.loads(report.read_text(encoding="utf-8")) if report.exists() else []
+
+
+@pytest.mark.parametrize(
+    "relative_path, expected_rule",
+    [
+        ("app/ordinary.py", "github-pat"),
+        ("tests/test_acceptance_harness.py", "github-pat"),
+        ("deployments/evidence-20261129/deployment-evidence.json", "github-pat"),
+        ("a/b/c/d/nested_secret.py", "aws-access-token"),
+        ("tests/test_acceptance_harness.py.bak", "github-pat"),
+        ("docs/reviews/evidence/2026-11-09-narration-security/trivy_results.json", "github-pat"),
+        ("deployments/evidence-20261129/mixed.json", "github-pat"),
+        ("scripts/new_tool.py", "github-pat"),
+    ],
+)
+def test_scenario_secret_is_detected(tmp_path, relative_path, expected_rule):
+    """Each of the eight scenarios must produce a blocking finding."""
+    root = tmp_path / "probe"
+    _build_scenarios(root)
+    findings = _scan_scenarios(root)
+    hits = [
+        f for f in findings
+        if (f.get("File") or "").endswith(relative_path)
+        and f.get("RuleID") == expected_rule
+    ]
+    assert hits, (
+        f"a genuine secret in {relative_path} was not reported as {expected_rule}; "
+        f"findings were: {[(f.get('File'), f.get('RuleID')) for f in findings]}"
+    )
+
+
+def test_scenario_placeholder_and_digest_stay_excluded(tmp_path):
+    """The intended exceptions still apply while the secrets beside them fire."""
+    root = tmp_path / "probe"
+    _build_scenarios(root)
+    findings = _scan_scenarios(root)
+    harness = [f for f in findings if (f.get("File") or "").endswith(
+        "tests/test_acceptance_harness.py")]
+    assert not [f for f in harness if f.get("StartLine") == 1], (
+        "the intentional placeholder password was reported; the narrow value "
+        f"exception stopped matching: {harness}"
+    )
+    digest_file = [f for f in findings if (f.get("File") or "").endswith(
+        "deployments/evidence-20261129/mixed.json")]
+    assert not [f for f in digest_file if f.get("StartLine") == 1], (
+        "the bare image digest was reported as a secret"
+    )
+    assert [f for f in digest_file if f.get("StartLine") == 2], (
+        "the genuine secret beside the digest was suppressed"
+    )
+
+
+def test_scenario_scan_exits_nonzero_when_secrets_are_present(tmp_path):
+    """The scanner's own exit status must block CI, not just the report content."""
+    root = tmp_path / "probe"
+    _build_scenarios(root)
+    report = root / "report.json"
+    if GITLEAKS_CONTAINER and shutil.which("gitleaks") is None:
+        result = subprocess.run(
+            ["docker", "run", "--rm", "-v", f"{root}:/probe",
+             "-v", f"{CONFIG}:/cfg/.gitleaks.toml:ro", GITLEAKS_CONTAINER,
+             "dir", "/probe", "--config", "/cfg/.gitleaks.toml", "--no-banner"],
+            check=False, capture_output=True, text=True,
+        )
+    else:
+        result = subprocess.run(
+            ["gitleaks", "dir", str(root), "--config", str(CONFIG),
+             "--report-path", str(report), "--no-banner"],
+            check=False, capture_output=True, text=True,
+        )
+    assert result.returncode != 0, (
+        "gitleaks exited zero with synthetic secrets present, so the CI step "
+        f"would not fail: {result.stdout} {result.stderr}"
+    )

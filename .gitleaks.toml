@@ -27,6 +27,7 @@ paths = [
   '''(?i)(^|/)trivy-artifacts/container-security-evidence/_temp/ovf-(api|worker|narration|docling)\.trivy\.json$''',
   '''(?i)(^|/)trivy_render_worker_(latest|reconciliation)\.json$''',
   '''(?i)(^|/)scan_artifacts/[A-Za-z0-9._-]+\.trivy\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-12-02-closure/(closure|closure2-minimized)\.trivy\.json$''',
   '''(?i)(^|/)trivy_minimal_ffmpeg\.json$''',
 ]
 regexTarget = "match"
