@@ -71,10 +71,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.8"
-          cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -87,11 +83,51 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check \
             --require-hashes -r requirements-gate.lock.txt
-      - name: Install pinned scanners
+      # Scanners are installed from pinned upstream release archives, verified
+      # against checksums committed in this repository. The checksums were
+      # obtained from the signed release notes for each tag and are reviewed in
+      # docs/operations/CI-INSTALLER-HARDENING-PROPOSAL.md. Source compilation
+      # via `go install` was removed: it recompiled on every run, added minutes
+      # of build time, and resolved transitive Go modules at build time with no
+      # lock or verification step. There is no tool cache here - each run
+      # downloads, verifies, and discards the archive, so a stale or tampered
+      # cached binary can never be used.
+      - name: Install pinned, checksum-verified scanners
         run: |
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          go install github.com/anchore/syft/cmd/syft@v1.57.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          case "$(uname -m)" in
+            x86_64)
+              GITLEAKS_ARCH=linux_x64
+              GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+              SYFT_ARCH=linux_amd64
+              SYFT_SHA256=9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704
+              ;;
+            aarch64)
+              GITLEAKS_ARCH=linux_arm64
+              GITLEAKS_SHA256=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+              SYFT_ARCH=linux_arm64
+              SYFT_SHA256=410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb
+              ;;
+            *) echo "unsupported runner architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+          GITLEAKS_VERSION=8.30.1
+          GITLEAKS_ASSET="gitleaks_${GITLEAKS_VERSION}_${GITLEAKS_ARCH}.tar.gz"
+          SYFT_VERSION=1.57.0
+          SYFT_ASSET="syft_${SYFT_VERSION}_${SYFT_ARCH}.tar.gz"
+          curl -fsSL -o "$TMP/$GITLEAKS_ASSET" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GITLEAKS_ASSET}"
+          echo "${GITLEAKS_SHA256}  $TMP/$GITLEAKS_ASSET" | sha256sum -c -
+          curl -fsSL -o "$TMP/$SYFT_ASSET" \
+            "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${SYFT_ASSET}"
+          echo "${SYFT_SHA256}  $TMP/$SYFT_ASSET" | sha256sum -c -
+          tar -xzf "$TMP/$GITLEAKS_ASSET" -C "$TMP" gitleaks
+          tar -xzf "$TMP/$SYFT_ASSET" -C "$TMP" syft
+          install -m 0755 "$TMP/gitleaks" /usr/local/bin/gitleaks
+          install -m 0755 "$TMP/syft" /usr/local/bin/syft
+          gitleaks version
+          syft version
       - name: Scan tracked source for secrets
         id: secrets
         run: gitleaks dir . --redact --no-banner --config .gitleaks.toml

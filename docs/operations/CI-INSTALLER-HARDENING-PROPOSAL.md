@@ -1,8 +1,11 @@
 # CI Installation Hardening Proposal — Pinned Release Binaries
 
-Status: **PROPOSAL ONLY. Not implemented.** No workflow change accompanies this
-document. It is recorded so the supply-chain implications can be reviewed before
-any change is made.
+Status: **IMPLEMENTED on `fix/ci-security-remediation` (2026-12-02).** The workflow
+`.github/workflows/ci-security.yml` now installs gitleaks and syft from pinned
+release archives verified against committed SHA-256 literals, with architecture
+detection (x86_64/amd64 and aarch64/arm64). `setup-go` was removed from this job.
+The implementation follows the proposal below; the recommendation section is kept
+as the decision record.
 
 ## Problem
 
@@ -119,3 +122,32 @@ Suggested follow-up: a dedicated PR titled
 `ci(security): install scanners from pinned, hash-verified release archives`,
 with the digest literals committed and a test asserting the workflow contains a
 `sha256sum -c` before any `tar -xzf`.
+
+## Implementation record (2026-12-02)
+
+The follow-up was implemented on branch `fix/ci-security-remediation`. The step
+`Install pinned, checksum-verified scanners` in
+`.github/workflows/ci-security.yml`:
+
+- pins `GITLEAKS_VERSION=8.30.1` and `SYFT_VERSION=1.57.0`;
+- selects the asset by `uname -m` (x86_64 -> `linux_x64`/`linux_amd64`,
+  aarch64 -> `linux_arm64`), failing loudly on any other architecture;
+- verifies each archive with `sha256sum -c` against a literal committed in the
+  workflow before `tar -xzf`;
+- downloads into a `mktemp -d` that is removed on exit, so nothing unverified is
+  cached between runs;
+- runs `gitleaks version` and `syft version` so a broken install fails visibly.
+
+Committed digests (re-confirmed 2026-12-02 from the release checksum lists):
+
+| Asset | SHA-256 |
+| --- | --- |
+| `gitleaks_8.30.1_linux_x64.tar.gz` | `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb` |
+| `gitleaks_8.30.1_linux_arm64.tar.gz` | `e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080` |
+| `syft_1.57.0_linux_amd64.tar.gz` | `9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704` |
+| `syft_1.57.0_linux_arm64.tar.gz` | `410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb` |
+
+Upgrade procedure: bump the `*_VERSION` variable, replace the matching digest
+from the new release's published checksum list, and open a PR. A version bump
+without a digest change fails the `sha256sum -c` gate, which is the intended
+behaviour.
