@@ -18,6 +18,7 @@ installs the pinned binary (see ci-security.yml).
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -35,9 +36,15 @@ RSA_PRIVATE_KEY = (
     "-----END RSA PRIVATE KEY-----\n"
 )
 
+# A native binary is preferred. On hosts without one (the ERE Windows
+# workstation), setting GITLEAKS_CONTAINER to a pinned image runs the same
+# version through Docker and bind-mounts the probe directory at /probe, so the
+# probe still exercises the real gitleaks binary and config.
+GITLEAKS_CONTAINER = os.environ.get("GITLEAKS_CONTAINER")
+
 pytestmark = pytest.mark.skipif(
-    shutil.which("gitleaks") is None,
-    reason="gitleaks is not installed in this environment",
+    shutil.which("gitleaks") is None and not GITLEAKS_CONTAINER,
+    reason="gitleaks is not installed and GITLEAKS_CONTAINER is not set",
 )
 
 
@@ -69,12 +76,26 @@ def _build_probe(root: Path) -> None:
 
 def _scan(root: Path) -> list[dict]:
     report = root / "report.json"
-    subprocess.run(
-        ["gitleaks", "dir", str(root), "--config", str(CONFIG),
-         "--report-format", "json", "--report-path", str(report),
-         "--redact", "--no-banner"],
-        capture_output=True, text=True, check=False,
-    )
+    if GITLEAKS_CONTAINER and shutil.which("gitleaks") is None:
+        # Bind-mount the probe at /probe and the config read-only, then run the
+        # pinned image. --user keeps the JSON report owned by the caller so the
+        # temporary directory can be cleaned up on Windows Docker.
+        cmd = [
+            "docker", "run", "--rm",
+            "-v", f"{root}:/probe",
+            "-v", f"{CONFIG}:/cfg/.gitleaks.toml:ro",
+            GITLEAKS_CONTAINER,
+            "dir", "/probe", "--config", "/cfg/.gitleaks.toml",
+            "--report-format", "json", "--report-path", "/probe/report.json",
+            "--redact", "--no-banner",
+        ]
+    else:
+        cmd = [
+            "gitleaks", "dir", str(root), "--config", str(CONFIG),
+            "--report-format", "json", "--report-path", str(report),
+            "--redact", "--no-banner",
+        ]
+    subprocess.run(cmd, capture_output=True, text=True, check=False)
     if not report.exists():
         return []
     return json.loads(report.read_text(encoding="utf-8"))
@@ -115,3 +136,95 @@ def test_real_secrets_in_allowlisted_file_are_still_detected(tmp_path):
     rules = {f.get("RuleID") for f in in_harness}
     assert "github-pat" in rules, rules
     assert "private-key" in rules, rules
+
+
+def test_allowlist_suppresses_the_fixture_but_not_a_real_secret(tmp_path):
+    """Scope proof for the *scoped* block (the defect was the unscoped one).
+
+    The same file holds the allowed placeholder and a distinct high-entropy
+    token. The placeholder must clear; the token must still be reported. This
+    fails if the block becomes a global path allowlist again.
+    """
+    root = tmp_path / "probe"
+    root.mkdir()
+    harness = root / "tests"
+    harness.mkdir()
+    (harness / "test_acceptance_harness.py").write_text(
+        'PW = "pw-secret-12345"\n'
+        'api_token = "Zx81Kq2LmP0aB9cD7eF6gH5jT4rW"\n',
+        encoding="utf-8",
+    )
+    findings = _scan(root)
+    # `--redact` masks Secret/Match, so assert on the rule and the line: line 1
+    # is the allowed placeholder, line 2 is the distinct secret.
+    secrets = [(f.get("RuleID"), f.get("StartLine")) for f in findings]
+    assert not [s for s in secrets if s[1] == 1], (
+        f"the placeholder on line 1 was reported; the allowlist stopped matching: {secrets}"
+    )
+    assert [s for s in secrets if s[1] == 2], (
+        "a distinct high-entropy secret on line 2 of the same allowlisted file "
+        f"was hidden: {secrets}"
+    )
+
+
+def test_gpg_fingerprint_false_positive_clears_in_trivy_reports(tmp_path):
+    """The public Debian GPG fingerprint in a Trivy report is not a credential.
+
+    This is the pre-existing allowlist (2026-11-09/10 reports) carried forward.
+    """
+    root = tmp_path / "probe"
+    report = root / "docs" / "reviews" / "evidence" / "2026-11-09-narration-security"
+    report.mkdir(parents=True)
+    (report / "trivy_results.json").write_text(
+        '{"created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"}\n',
+        encoding="utf-8",
+    )
+    findings = _scan(root)
+    gpg_hits = [f for f in findings if f.get("StartLine") == 1]
+    assert not gpg_hits, f"public GPG fingerprint was reported: {gpg_hits}"
+
+
+def test_a_new_trivy_report_path_is_still_scanned(tmp_path):
+    """The path set is explicit, not a directory wildcard.
+
+    A Trivy report at a path the allowlist does not name must still be scanned,
+    so adding a new evidence directory cannot silently disable the GPG exemption.
+    """
+    root = tmp_path / "probe"
+    report = root / "docs" / "reviews" / "evidence" / "2099-01-01-new"
+    report.mkdir(parents=True)
+    (report / "trivy_new.json").write_text(
+        '{"created_by": "ENV GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305"}\n',
+        encoding="utf-8",
+    )
+    findings = _scan(root)
+    gpg_hits = [f for f in findings if f.get("StartLine") == 1]
+    assert gpg_hits, (
+        "a Trivy report outside the named paths was skipped; the allowlist has "
+        "become a directory wildcard"
+    )
+
+
+def test_every_allowlist_block_is_rule_scoped():
+    """Structural guard for the PR #78 defect.
+
+    A block that sets ``paths`` without ``targetRules`` is a global path
+    allowlist in gitleaks >= 8.25 and skips the whole file. This reads the
+    config as TOML so the rule survives any whitespace/comment change.
+    """
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
+        pytest.skip("tomllib requires Python 3.11+")
+    config = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    blocks = config.get("allowlists", [])
+    assert blocks, "no allowlists found; the config layout changed"
+    offenders = [
+        block.get("description", "<unnamed>")
+        for block in blocks
+        if block.get("paths") and not block.get("targetRules")
+    ]
+    assert not offenders, (
+        "these allowlists match paths without targetRules, so they skip the "
+        f"entire file for every rule: {offenders}"
+    )
