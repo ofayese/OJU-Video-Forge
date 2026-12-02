@@ -153,6 +153,39 @@ Rules:
    Tool exposure and the 128-tool limit are covered in
    `docs/development/AGENT-TOOL-PROFILE.md`.
 
+### 6.1 Concurrent contributors (S6.1)
+
+This repository is edited by several agents and humans at once: VS Code Insiders
+agents, GitHub Copilot Autofix, other development agents, and human contributors.
+The same branch can move between your first read and your push. Every agent must:
+
+1. Reuse the existing project directories and conventions (`docs/reviews/`,
+   `docs/operations/`, `docs/development/`, `docs/architecture/`, `scripts/`,
+   `deployments/`). Do not create a parallel report, infra, or scratch tree.
+2. Avoid duplicate documentation or infrastructure directories. If a document
+   already covers the topic, extend it instead of adding a competing file.
+3. Inspect existing implementations before introducing a new component.
+4. Work on a task-specific branch when practical; do not work directly on `main`.
+5. `git fetch` and inspect remote updates before publishing anything.
+6. Treat an unexpected branch-head change as a stop signal: determine what moved
+   and why before adding commits.
+7. Reconcile concurrent commits without force-pushing or discarding another
+   contributor's work. If a rebase or merge conflict cannot be resolved without
+   discarding work, stop and report instead of choosing a side.
+8. Preserve test evidence and security reports. Files under `docs/reviews/evidence/`
+   and generated reports are evidence, not scratch; do not delete or rewrite them.
+9. Do not modify unrelated projects or workloads on the host, and do not touch
+   non-OJU containers, volumes, or networks.
+10. Clearly distinguish verified results from assumptions in every report.
+11. Name the operations that require owner approval (merge, push to a protected
+    branch, exception activation, production deployment) rather than performing them.
+12. Follow the existing security policy instead of inventing an exception. Never
+    weaken a gate to obtain a green result.
+
+After reconciling external commits, re-run the tests affected by the reconciled
+files before publishing. A branch that was green before reconciliation is not
+evidence that it is green after.
+
 ## 7. Testing and validation
 
 Run from the repository root on Windows PowerShell; activate `.venv` first if present
