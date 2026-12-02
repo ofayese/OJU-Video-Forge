@@ -13,7 +13,7 @@ _corrected_.
 | Repository                  | `c:\Users\akoso\src\OJU-Video-Forge` (worktree of the same repo)          |
 | Starting HEAD               | `d74976b` (local merge of `origin/main` into PR #79, unpushed)            |
 | Remote PR #79 head at start | `263328d`                                                                 |
-| Ending HEAD                 | `661d237` (pushed; validated by run `46934021833`)                        |
+| Ending HEAD | `24c7f2a` (pushed; validated by run `46934707611`) |
 | `origin/main` at end        | `36e850a` (PR #77 merged)                                                 |
 | Working tree                | clean apart from ignored scan artefacts                                   |
 | Remotes                     | `origin` = `ofayese/OJU-Video-Forge`                                      |
@@ -39,6 +39,7 @@ between fetch and push; every push was a fast-forward.
 4. `7f31a89` test(narration): guard the Kokoro runtime and prove real synthesis in the image
 5. `13c95fa` test(validation): record the local suite and the gate verdict
 6. `661d237` fix(security): make the secret scan clean on Linux, not just Windows
+7. `24c7f2a` docs(security): consolidated report with the hosted run and owner decisions
 
 ## B. CI security
 
@@ -62,8 +63,10 @@ between fetch and push; every push was a fast-forward.
 
 ### GitHub-hosted validation
 
-**Run `46934021833`, head `661d237` (exact pushed commit), event
-`workflow_dispatch`, PR #80.**
+**Run `46934707611`, head `24c7f2a` (the final commit on this branch), event
+`workflow_dispatch`, PR #80.** An earlier run, `46934021833` on `661d237`,
+produced the same table; both are on the branch's history and both fail only at
+the policy gate.
 
 | Step                                             | Result                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------- |
@@ -175,6 +178,7 @@ claimed: the security gate fails and mandatory approvals are outstanding.
 - `docs/reviews/evidence/2026-12-02-kokoro/` — `kokoro-state.json`,
   real-synthesis and reliability probes and their output
 - `docs/reviews/evidence/2026-12-02-github-run/run-46934021833.json`
+- Hosted run `46934707611` (head `24c7f2a`): same step outcomes, same gate verdict
 - `scan_artifacts/` — `phase2-baseline.trivy.json`, `sbom.cdx.json`,
   `narration-controls.json`, `narration-layers.json`
 - `docs/reviews/residual-vulnerability-register-2026-12-02.md`
