@@ -39,6 +39,21 @@ def test_only_the_api_adds_capabilities():
         assert "cap_add" not in svc, f"{name} adds capabilities: {svc.get('cap_add')}"
 
 
+def test_dispatcher_runs_non_root_without_added_capabilities():
+    """The dispatcher must not rely on the gosu entrypoint.
+
+    It runs the api image, whose entrypoint drops from root to 'forge' with gosu.
+    Under ``cap_drop: [ALL]`` that drop fails ("operation not permitted") and the
+    dispatcher restart-loops, so no outbox row is ever delivered to Redis. The fix
+    is to run the dispatcher directly as the non-root user with no added
+    capabilities, which keeps the "only the api adds capabilities" control intact.
+    """
+    dispatcher = SERVICES["dispatcher"]
+    assert str(dispatcher.get("user")) == "10001:10001"
+    assert dispatcher.get("entrypoint") == []
+    assert "cap_add" not in dispatcher
+
+
 def test_render_worker_is_hardened():
     worker = _services_with("render-worker")
     assert worker.get("read_only") is True
