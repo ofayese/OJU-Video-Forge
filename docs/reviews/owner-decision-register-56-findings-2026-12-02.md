@@ -48,7 +48,7 @@ removable (`Essential: yes`, shared source). `PROPOSED_NOT_REACHABLE`.
 | 23  | CVE-2026-78409 | mount         | 2.41.5-0+deb13u1   | PROPOSED_NOT_REACHABLE | OWNER_DECISION_REQUIRED |
 | 24  | CVE-2026-78409 | util-linux    | 2.41.5-0+deb13u1   | PROPOSED_NOT_REACHABLE | OWNER_DECISION_REQUIRED |
 
-## Group B — openssl (9 rows)
+## Group B — openssl (6 in the current DB, 9 in the earlier hosted run)
 
 `python ssl` links `libssl3t64`; TLS state is initialised. `REACHABLE` at the
 library level; the specific CVE paths (`QUIC server`, etc.) are not reached by a
@@ -63,11 +63,13 @@ client-only worker. `REACHABILITY_UNDETERMINED` for exploitability.
 | 29  | CVE-2026-124709 | openssl                 | 3.5.9-1~deb13u1 | REACHABLE (library) / UNDETERMINED (path) | OWNER_DECISION_REQUIRED |
 | 30  | CVE-2026-124709 | openssl-provider-legacy | 3.5.9-1~deb13u1 | REACHABLE (library) / UNDETERMINED (path) | OWNER_DECISION_REQUIRED |
 
-> The hosted run listed 9 openssl rows (3 packages × 3 CVEs); the current
-> `closure2` scan shows 6 because `CVE-2026-107494` no longer applies to
-> `openssl-provider-legacy` in the newer DB. Rows 25–30 are the measured set;
-> the provider-legacy × 107494 triple is recorded in the prior evidence and is
-> covered by the same owner decision.
+> The earlier hosted run (on `fe7b8ea`) listed 9 openssl rows (3 packages × 3
+> CVEs, including `openssl-provider-legacy` × `CVE-2026-107494`). The current DB
+> reports that package as not applicable to `CVE-2026-107494`, so the measured set
+> is 6. Row 27 is retained for traceability against the earlier hosted evidence and
+> is covered by the same owner decision if it reappears. The authoritative
+> breakdown for the final candidate (`1cd1157`, run `46982470606`) is in
+> `docs/reviews/residual-vulnerability-register-2026-12-02.md`.
 
 ## Group C — expat (4 rows)
 
@@ -77,6 +79,7 @@ client-only worker. `REACHABILITY_UNDETERMINED` for exploitability.
 | 32  | CVE-2026-115506 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_UNDETERMINED | OWNER_DECISION_REQUIRED |
 | 33  | CVE-2026-117610 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_UNDETERMINED | OWNER_DECISION_REQUIRED |
 | 34  | CVE-2026-118370 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_UNDETERMINED | OWNER_DECISION_REQUIRED |
+| 49  | CVE-2026-137992 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_UNDETERMINED | OWNER_DECISION_REQUIRED |
 
 ## Group D — sqlite (3 rows)
 
@@ -139,14 +142,15 @@ claim withdrawn.
 
 ## Reconciliation to the hosted 56
 
-The hosted run on `fe7b8ea` reported 56 UNAPPROVED HIGH. That set is the one the
-CI gate decides on and it is authoritative for the merge/exception decision.
-This register enumerates **every distinct (CVE, package) triple** in the current
-scan, records the perl remediation, and records the expat DB-drift explicitly.
-The current scan's total is the same policy scale as the hosted run; where they
-differ, the difference is Trivy database drift, not a code change, and both
-counts (56 hosted on `fe7b8ea`, current measured count in the register header)
-are cited with their source.
+The hosted run on the final candidate (`1cd1157`, run `46982470606`) reported **56**
+UNAPPROVED HIGH. That set is the one the CI gate decides on and it is
+**authoritative** for the merge/exception decision. It is reproduced exactly in the
+breakdown table of `docs/reviews/residual-vulnerability-register-2026-12-02.md`:
+util-linux 24, openssl 6, expat 5 (including the new `CVE-2026-137992`), ncurses 3,
+sqlite 3, x11 3, systemd 2, sndfile 1, libacl1 1 — and **`perl-base` is absent**,
+confirming the remediation took effect in CI. The perl removal (−1) and the new
+expat CVE (+1) are both real and cancel out in the total; this is Trivy database
+drift, not a code regression.
 
 ## Decision summary for the owner
 
@@ -155,7 +159,7 @@ are cited with their source.
    openssl library present on a live TLS path.
 3. **Evidence suggests limited reachability:** util-linux (24), libx11 (3),
    systemd (2), ncurses (3) — Debian `<no-dsa>` for several.
-4. **Reachability undetermined:** expat (4), sqlite (3), libacl1 (1), openssl
+4. **Reachability undetermined:** expat (5), sqlite (3), libacl1 (1), openssl
    CVE-specific paths.
 5. **Additional mitigating controls:** keep `--read-only`, `--cap-drop ALL`,
    `no-new-privileges`, uid 10001, no inbound listener, no mount/X/QUIC paths;

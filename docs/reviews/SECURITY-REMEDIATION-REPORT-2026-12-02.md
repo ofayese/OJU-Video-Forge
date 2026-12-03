@@ -74,28 +74,38 @@ between fetch and push; every push was a fast-forward.
 
 ### GitHub-hosted validation
 
-**Run `46939430133`, event `pull_request`, PR #80.** The workflow checks out the
-**merge commit `f510f46`** (parents `36e850a` + `fe7b8ea`), not the source head
-`fe7b8ea` directly. That is the correct GitHub behaviour for `pull_request` and is
-recorded here so the claim is precise: the run validates `fe7b8ea` *as merged onto*
-`36e850a`. The earlier `workflow_dispatch` run `46934707611` checked out `24c7f2a`
-directly.
+**Run `46982470606`, event `pull_request`, head `1cd11571b0c8a48389b5c96c32ac7ce08b5e1160`,
+post `pull_request` merge commit.** This is the final candidate after the closure
+pass. Every step succeeds except the intended policy gate:
 
 | Step                                             | Result                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------- |
-| Install pinned, checksum-verified scanners       | success                                                         |
+| Install pinned, checksum-verified scanners       | **success** (recorded digest, immutability, syft attestation subject) |
 | Scan tracked source for secrets                  | success — **no leaks found**                                    |
 | Generate CycloneDX dependency inventory          | success                                                         |
 | Build API, worker, narration, docling images     | success                                                         |
 | Image-specific SBOMs                             | success                                                         |
 | Trivy API / worker / docling scans               | success                                                         |
 | Capture narration vulnerability report           | success                                                         |
-| Verify narration image identity and OCI revision | success — OCI revision + layer digests verified                 |
+| Verify narration image identity and OCI revision | success — `PASS: image identity and OCI revision verified`      |
 | Capture runtime security controls                | success                                                         |
 | Scan Docling image                               | success                                                         |
 | **Enforce narration HIGH/CRITICAL policy**       | **failure — `FAIL: 56 blocking findings, no active exception`** |
-| Upload container-security-evidence artifact      | success (3,005,107 bytes)                                       |
+| Upload container-security-evidence artifact      | success (2,948,584 bytes)                                       |
 | Assess container configuration                   | success                                                         |
+
+Earlier runs on the branch: `46939430133` (merge `f510f46` of `fe7b8ea`) and
+`workflow_dispatch` `46934707611` (`24c7f2a`). The `pull_request` runs validate
+the merge commit, not the source head directly; that is GitHub's behaviour, not
+a gap in the change.
+
+> First run of the hardened installer, `46980182790`, failed at the installer
+> step: `gh attestation verify --repo anchore/syft` cannot pass because the
+> release attestation is signed by GitHub's attestation service (not an anchore
+> workflow). This was corrected in `1cd1157` (verify the signed DSSE subject
+> instead) and re-run successfully in `46982470606`. The mistake is recorded
+> rather than hidden because it is exactly the "verify, don't assume" step the
+> task asked for.
 
 The 56 UNAPPROVED HIGH findings are listed individually in the job log
 (e.g. `CVE-2026-107494 libssl3t64==3.5.9-1~deb13u1`). **The gate fails closed

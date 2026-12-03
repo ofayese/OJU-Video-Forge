@@ -91,6 +91,13 @@ Rules:
   (`heavy_inference_lease`, `read_trusted_telemetry`, `preflight_heavy_inference`).
 - Frontend: `frontend/src/api`, `frontend/src/ui`, tests via `npm test` (vitest).
 - Tests: `tests/` (pytest). Scripts: `scripts/` (validators, acceptance, smoke).
+- Security remediation evidence (PR #80): full report in
+  `docs/reviews/SECURITY-REMEDIATION-REPORT-2026-12-02.md`, per-component
+  dispositions in `docs/reviews/residual-vulnerability-register-2026-12-02.md`,
+  and the per-CVE owner decision register in
+  `docs/reviews/owner-decision-register-56-findings-2026-12-02.md`. Closure-pass
+  probe outputs are under `docs/reviews/evidence/2026-12-02-closure/`. None of
+  these are approvals; the narration security gate remains fail-closed.
 
 ## 4. Development environment
 
