@@ -16,7 +16,6 @@ import json
 import logging
 import math
 import os
-import re
 import subprocess
 import tempfile
 import threading
@@ -24,6 +23,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from app.windows_acl import parse_sddl_aces, resolve_grant_trustee
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +36,13 @@ SEQUENCE_STATE_FILENAME = ".telemetry-sequence-state.json"
 DEFAULT_CLOCK_SKEW_SECONDS = 5
 
 # Local machine trustees by well-known SID. icacls accepts a permission *symbol*
-# such as ``(F)`` but rejects a raw SDDL rights string such as ``FA`` (exit code 87),
-# and account names are localised, so a SID is mapped back to its symbol before it is
-# re-granted. Only non-shared principals are listed: SYSTEM, the local
-# Administrators group and the owning account. Everyone / Users / Authenticated
+# such as ``(F)`` but rejects a raw SDDL rights string such as ``FA`` (exit code 87).
+# The trustee itself is named by SID and only rendered to an account name at grant
+# time (see ``app.windows_acl.resolve_grant_trustee``), so a localised Windows
+# install never changes which principal is granted. Only non-shared principals are
+# listed: SYSTEM and the local Administrators group. Everyone / Users / Authenticated
 # Users are intentionally absent so folder hardening can never re-grant them.
-_LOCAL_TRUSTEE_SYMBOLS = {
-    "S-1-5-18": "SYSTEM",
-    "S-1-5-32-544": "Administrators",
-}
+_LOCAL_TRUSTEE_SIDS = frozenset({"S-1-5-18", "S-1-5-32-544"})
 
 
 class HostTelemetryError(RuntimeError):
@@ -419,10 +418,11 @@ def _is_telemetry_directory(path: Path) -> bool:
 def _acl_entries(path: Path) -> list[tuple[str, str]]:
     """Return ``(sid, rights)`` for every ACE currently on ``path``.
 
-    icacls prints the ACL in SDDL when asked to ``/save`` it, and SDDL always names
-    trustees by SID - so this is independent of the UI language and never guesses
-    account names. Unparseable output yields an empty list so the caller falls back
-    to leaving the path unhardened rather than hardening blindly.
+    icacls prints the ACL in SDDL when asked to ``/save`` it, and SDDL names trustees
+    by well-known alias (``SY``, ``BA``, ``OW``) or by literal SID - never by a
+    localised account name - so the parse is independent of the UI language and never
+    guesses names (see ``app.windows_acl.parse_sddl_aces``). Unparseable output yields
+    an empty list so the caller leaves the path unhardened rather than hardening blindly.
     """
     handle, temp_name = tempfile.mkstemp(prefix="aclsave", suffix=".txt")
     os.close(handle)
@@ -455,19 +455,10 @@ def _acl_entries(path: Path) -> list[tuple[str, str]]:
             pass
     if len(lines) < 2:
         return []
-    sddl = lines[1].strip()
-    if sddl.startswith("D:"):
-        sddl = sddl[2:]
-    entries: list[tuple[str, str]] = []
-    for ace in re.findall(r"\(([^()]*)\)", sddl):
-        fields = ace.split(";")
-        if len(fields) < 6 or fields[0].startswith("D"):
-            continue
-        sid = fields[5]
-        rights = fields[2]
-        if sid.startswith("S-") and rights:
-            entries.append((sid, rights))
-    return entries
+    # SDDL abbreviates well-known trustees to aliases (SY, BA, OW) and only uses a
+    # literal SID for principals it cannot abbreviate, so the trustee must be
+    # canonicalised rather than assumed to start with "S-".
+    return parse_sddl_aces(lines[1])
 
 
 def _protect_windows_directory(folder: Path, owner: str) -> bool:
@@ -502,15 +493,22 @@ def _protect_windows_directory(folder: Path, owner: str) -> bool:
         return False
 
     # A dedicated telemetry folder carries only the operating-system trustees that
-    # the observation keeps at the observation file. Those are named explicitly so
-    # icacls receives permission *symbols*: it rejects raw SDDL rights strings such as
-    # ``FA`` in ``/grant`` (exit code 87, "Invalid parameter"). Anything else that
+    # the observation keeps at the observation file. The grant is decided on the SID
+    # (locale-independent); only the rendered trustee name comes from the OS. icacls
+    # rejects raw SDDL rights strings such as ``FA`` in ``/grant`` (exit code 87,
+    # "Invalid parameter"), so permission *symbols* are used. Anything else that
     # appears on the folder is deliberately not re-granted.
-    trustees = _LOCAL_TRUSTEE_SYMBOLS
-    grants: list[str] = [f"{owner}:(M,DE)", "Administrators:(F)"]
+    grants: list[str] = [f"{owner}:(M,DE)"]
     for sid, _rights in folder_entries:
-        if sid in trustees:
-            grants.append(f"{trustees[sid]}:(F)")
+        if sid not in _LOCAL_TRUSTEE_SIDS:
+            continue
+        trustee = resolve_grant_trustee(sid)
+        if trustee is None:
+            logger.warning("could not resolve a trustee for %s; not re-granting it", sid)
+            return False
+        grant = f"{trustee}:(F)"
+        if grant not in grants:
+            grants.append(grant)
 
     def apply(target: Path, *, recursive: bool) -> bool:
         try:
