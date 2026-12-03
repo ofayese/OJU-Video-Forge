@@ -45,3 +45,62 @@ only rows marked with an evidence file are runtime-verified.
 - ComfyUI/Wan GPU generation (needs GPU + reachable service; disabled).
 - Browser-driven upload→download acceptance.
 - Backup restoration on real data.
+
+## Live-stack integration update (2026-12-03, second session)
+
+Executed against an isolated `oju-video-forge-integration` Compose project built
+from this branch's HEAD, with real Postgres 17, Redis 7, RQ, dispatcher, render
+worker, and the nginx frontend serving `127.0.0.1:5175`. Evidence under
+`docs/reviews/evidence/2026-12-03-baseline/`.
+
+### Bug fixed in this session
+
+- **`compose.yaml` dispatcher could not start on a clean stack.** It runs the api
+  image (gosu entrypoint) but, unlike `api`, had no way to drop privileges under
+  `cap_drop: [ALL]`, so it restart-looped with `failed switching to "forge":
+  operation not permitted` and *no outbox row was ever delivered to Redis*.
+  Fixed by running the dispatcher directly as the non-root user
+  (`user: "10001:10001"`, `entrypoint: []`) with no added capabilities — this keeps
+  the "only the api adds capabilities" guard intact. Pinned by
+  `tests/test_compensating_controls.py::test_dispatcher_runs_non_root_without_added_capabilities`.
+  Verified live: dispatcher Up as `forge`, `CapAdd=null`; full render smoke still
+  PASSes through the real queue afterwards.
+
+### Phase results (all real, this session)
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| API → Redis → dispatcher → worker → FFmpeg → artifact → status | VERIFIED_COMPLETE | `live-stack-smoke.txt` (`result: PASS`, h264 640×360 + AAC 48k stereo, sha256 `02a09e63…`, full audit chain) |
+| Long render through the queue | VERIFIED_COMPLETE | `live-stack-interrupt.txt` (120s h264 1280×720 output) |
+| Idempotency + cross-user isolation | VERIFIED_COMPLETE | asserted in `live-stack-smoke.txt` |
+| Live cancellation + concurrency | VERIFIED_COMPLETE | `cancel_probe`: job A cancelled→`cancelled`, job B completed independently |
+| Worker-restart recovery | VERIFIED_COMPLETE | `worker-restart-recovery.txt`: interrupted job→`failed` (explicit), resubmit→`awaiting_review` |
+| Browser end-to-end (auth→project→upload→timeline→render→download→reopen) | VERIFIED_COMPLETE | headless browser: job `awaiting review`, downloaded `oju-render.mp4` = h264 640×360 5.0s sha256 `e77da10e…` (matches DB); reopen in fresh context shows persisted project |
+| Real Kokoro synthesis (current HEAD) | VERIFIED_COMPLETE | `kokoro-real-synthesis.txt`: `ready`, 288,934-byte WAV @22050Hz, pipeline initializations=1 (cache reuse) |
+| Kokoro narration → video mux | VERIFIED_COMPLETE | `kokoro-narration-mux.mp4`/`.json`: real Kokoro WAV muxed to h264+AAC 22050Hz, FFprobe validated, sha256 `91e26817…` |
+| Narration → render via product API | PARTIALLY_IMPLEMENTED (by design) | Gated behind human script approval (`/v1/projects/{id}/narrations` → approve → synthesize). Not self-approved (AGENTS.md S9 security boundary); media-layer mux verified directly |
+| Ollama provider | VERIFIED_COMPLETE (reachable) | `/api/tags` 200 from agent-inference network; models `qwen2.5:7b-instruct`, `qwen3-vl:4b`; not wired as TRAINING_TEXT in integration (disabled default) |
+| ComfyUI / Wan 2.2 generation | BLOCKED_BY_EXTERNAL_DEPENDENCY | ComfyUI 0.44.0 live from worker net, RTX 5070 Ti 17.1GB, Wan nodes present, **no checkpoint weights loaded**; `comfyui_enabled=false` in integration. Model weights need owner approval to download |
+| AI generation in integration stack | disabled (correct fail-safe) | browser shows `wan22-ti2v-5b · disabled`; deterministic rendering unaffected |
+
+### Outage-mode note
+
+`docker_render_smoke --outage` expects `dispatch_pending` when the dispatcher is
+down. Observation: with the dispatcher stopped but Redis up, the job is enqueued
+at submit time and the worker still completes it (status `queued`→`awaiting_review`).
+The assertion is a test-expectation mismatch (it assumes Redis is also down), not
+an application defect; it is recorded in `live-stack-outage-NOTE.txt` rather than
+"fixed" by weakening anything.
+
+### Still not verified
+
+- Narration→render through the full product API without human approval (deliberately
+  not crossed: it is the review gate).
+- ComfyUI/Wan GPU generation (no weights).
+
+### Backup/restore rehearsal (completed)
+
+- `backup-restore-rehearsal.txt`: `pg_dump -Fc` of the integration DB (68,797 bytes)
+  restored into a throwaway `forge_restore` database; row counts for `users`,
+  `projects`, `jobs`, `workflow_artifacts` all match (19/19, 14/14, 12/12, 8/8);
+  restore DB dropped afterwards. The live `forge` database was never modified.
