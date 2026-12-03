@@ -54,11 +54,17 @@ jobs:
         id: report
         run: |
           set +e
+          extra_args=()
+          if [ -s "$RUNNER_TEMP/debian-cve.json" ]; then
+            extra_args+=(--debian-tracker "$RUNNER_TEMP/debian-cve.json")
+          fi
+          if [ -s "$RUNNER_TEMP/kev.json" ]; then
+            extra_args+=(--kev "$RUNNER_TEMP/kev.json")
+          fi
           python scripts/reassess_security_exceptions.py \
             --exceptions docs/reviews/security-exceptions.yaml \
             --horizon-days 30 \
-            $( [ -s "$RUNNER_TEMP/debian-cve.json" ] && echo --debian-tracker "$RUNNER_TEMP/debian-cve.json" ) \
-            $( [ -s "$RUNNER_TEMP/kev.json" ] && echo --kev "$RUNNER_TEMP/kev.json" ) \
+            "${extra_args[@]}" \
             | tee "$RUNNER_TEMP/exception-review.txt"
           # mode 2 = an active exception is expired or upstream-fixed; surface it
           # as a failing check so it is visible, but still upload the report.
