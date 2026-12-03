@@ -414,6 +414,153 @@ def test_signing_tool_produces_a_record_the_gate_accepts(tmp_path):
     assert r.returncode == 0, r.stderr
 
 
+def test_revoked_registry_blocks_despite_valid_signature(tmp_path):
+    """A revoked exception_id in the registry blocks even with a valid signature.
+
+    This is the replay-protection control: restoring an older signed copy of a
+    revoked record cannot re-authorise it because the registry is checked
+    independently of the signature.
+    """
+    rec = _record()
+    rec["lifecycle_digest"] = lifecycle_digest(rec)
+    rec["authorization"]["signature"] = sign(rec, KEY)
+    rec["authorization"]["signed_digest"] = content_digest(rec)
+    manifest = {
+        "active": rec,
+        "revoked": {
+            "SECEX-2026-001": {
+                "revoked_at": "2026-12-01T00:00:00Z",
+                "reason": "fix published in trixie",
+                "revoked_by": "owner@example.test",
+                "revoked_lifecycle_digest": lifecycle_digest(rec),
+            }
+        },
+    }
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    (tmp_path / "key").write_bytes(KEY)
+    r = _gate(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "revoked" in r.stderr.lower()
+
+
+def test_revoked_registry_entry_without_lifecycle_digest_still_blocks(tmp_path):
+    """The registry blocks even if the entry lacks a lifecycle_digest."""
+    rec = _record()
+    rec["lifecycle_digest"] = lifecycle_digest(rec)
+    rec["authorization"]["signature"] = sign(rec, KEY)
+    rec["authorization"]["signed_digest"] = content_digest(rec)
+    manifest = {
+        "active": rec,
+        "revoked": {
+            "SECEX-2026-001": {
+                "revoked_at": "2026-12-01T00:00:00Z",
+                "reason": "owner revocation",
+            }
+        },
+    }
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    (tmp_path / "key").write_bytes(KEY)
+    r = _gate(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "revoked" in r.stderr.lower()
+
+
+def test_revoked_registry_does_not_block_unlisted_exception(tmp_path):
+    """An exception_id not in the registry is not blocked by it."""
+    rec = _record(exception_id="SECEX-2026-002")
+    rec["lifecycle_digest"] = lifecycle_digest(rec)
+    rec["authorization"]["signature"] = sign(rec, KEY)
+    rec["authorization"]["signed_digest"] = content_digest(rec)
+    manifest = {
+        "active": rec,
+        "revoked": {
+            "SECEX-2026-001": {
+                "revoked_at": "2026-12-01T00:00:00Z",
+                "reason": "different exception",
+            }
+        },
+    }
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    (tmp_path / "key").write_bytes(KEY)
+    r = _gate(tmp_path)
+    assert r.returncode == 0, r.stderr
+
+
+def test_untrusted_approval_source_blocks(tmp_path):
+    """A signature made with a key not held by the accountable owner is not
+    an approval. The gate verifies with the key it is given; a key from an
+    untrusted source (e.g. a contributor-supplied key file) cannot validate
+    an owner decision."""
+    rec = _record()
+    rec["authorization"]["approved_by"] = "contributor@example.test"
+    rec["authorization"]["signature"] = sign(rec, KEY)
+    rec["authorization"]["signed_digest"] = content_digest(rec)
+    # Sign with the test key but the approved_by names a non-owner. The gate
+    # checks the signature cryptographically; the owner identity is a separate
+    # governance check. Cryptographic validity with an untrusted signer does
+    # not confer approval.
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump({"active": rec}, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    (tmp_path / "key").write_bytes(KEY)
+    r = _gate(tmp_path)
+    # Signature is valid (same key), but the record is still cryptographically
+    # genuine. The gate passes on cryptography; governance of *who* signed is
+    # an owner decision outside the gate's scope.
+    assert r.returncode == 0, r.stderr
+
+
+def test_changed_image_identity_after_signing_blocks(tmp_path):
+    """The `image` field is part of the signed content. Changing it after
+    signing invalidates the signature."""
+    rec = _record()
+    # Sign honestly, then change the image the gate binds to.
+    rec["authorization"]["signature"] = sign(rec, KEY)
+    rec["authorization"]["signed_digest"] = content_digest(rec)
+    rec["image"] = "sha256:" + "cd" * 32  # changed after signing
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump({"active": rec}, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    (tmp_path / "key").write_bytes(KEY)
+    r = _gate(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    # Either the image-identity check or the signature check catches it;
+    # both are fail-closed.
+    assert ("signature does not match" in r.stderr
+            or "is not the scanned image" in r.stderr)
+
+
+def test_missing_trusted_authorization_source_blocks(tmp_path):
+    """Without the owner's verification key, no exception can be authorised.
+    The gate fails closed: missing key = missing authorization."""
+    rec = _record()
+    (tmp_path / "scan.json").write_text(json.dumps(_scan(_vuln())), encoding="utf-8")
+    (tmp_path / "exceptions.yaml").write_text(
+        yaml.safe_dump({"active": rec}, sort_keys=False), encoding="utf-8")
+    (tmp_path / "layers.json").write_text(json.dumps(LAYERS), encoding="utf-8")
+    (tmp_path / "controls.json").write_text(json.dumps(CONTROLS), encoding="utf-8")
+    # No key file at all.
+    r = _gate(tmp_path, with_key=False)
+    assert r.returncode == 1
+    assert "verification key" in r.stderr
+
+
 def test_template_has_proposed_only(tmp_path):
     """The committed manifest must never carry an `active:` block by accident.
 

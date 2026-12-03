@@ -180,8 +180,22 @@ def revoke(args: argparse.Namespace) -> int:
     # A revoked record must never verify; strip the signature so it cannot be
     # mistaken for one, and keep the history as the audit trail.
     record.pop("authorization", None)
+    # Also emit a revocation registry entry for the owner to merge into the
+    # manifest's `revoked:` section. Once listed there, the gate rejects the
+    # exception_id regardless of signature, which prevents replay of an older
+    # signed copy.
+    registry_entry = {
+        "revoked_at": history[-1]["revoked_at"],
+        "reason": args.reason,
+        "revoked_by": record.get("owner", ""),
+        "revoked_lifecycle_digest": lifecycle_digest(record),
+    }
+    body = {
+        "active": record,
+        "revoked_entry": {record.get("exception_id", "<unknown>"): registry_entry},
+    }
     args.output.write_text(
-        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+        yaml.safe_dump(body, sort_keys=False), encoding="utf-8")
     print(f"wrote REVOKED record to {args.output}")
     return 0
 

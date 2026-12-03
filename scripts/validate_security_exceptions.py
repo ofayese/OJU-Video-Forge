@@ -56,6 +56,17 @@ except ImportError:  # pragma: no cover
     print("PyYAML is required", file=sys.stderr)
     raise SystemExit(2)
 
+# The owner-signed record verifier. Imported as a module so local runs and CI
+# share exactly one implementation of the trust boundary. The script may be
+# executed directly (scripts/ is not a package entry point), so the repository
+# root is put on the path first.
+if str(Path(__file__).resolve().parent.parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.exception_authorization import (  # noqa: E402
+    Authorization,
+)
+from scripts.exception_authorization import verify as verify_signature  # noqa: E402
+
 BLOCKING = {"HIGH", "CRITICAL"}
 # Keys that must never be honoured as an approval.
 NON_APPROVAL_KEYS = ("proposed", "draft", "example", "template")
@@ -116,6 +127,13 @@ def load_scan(path: Path) -> dict:
 
 
 def load_manifest(path: Path) -> dict:
+    """Load the full exception manifest (top-level mapping).
+
+    Callers extract ``active`` (the authorisable record) and/or ``revoked``
+    (the revocation registry) from the returned mapping. Only ``active`` can
+    authorise anything; ``proposed``/``draft``/``example``/``template`` blocks
+    are ignored.
+    """
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
@@ -130,8 +148,84 @@ def load_manifest(path: Path) -> dict:
         if bad in data:
             print(f"NOTE: ignoring '{bad}' block; only 'active' can authorise",
                   file=sys.stderr)
-    active = data.get("active")
+    return data
+
+
+def active_record(manifest: dict) -> dict:
+    """Extract the ``active`` record from a loaded manifest."""
+    active = manifest.get("active")
     return active if isinstance(active, dict) else {}
+
+
+def revocation_registry(manifest: dict) -> dict:
+    """Extract the ``revoked`` registry from a loaded manifest.
+
+    Entries map exception_id -> {revoked_at, reason, revoked_by,
+    revoked_lifecycle_digest}. A listed exception_id can never be authorised
+    by the gate, regardless of signature validity, which prevents replay of a
+    pre-revocation signed copy.
+    """
+    reg = manifest.get("revoked")
+    return reg if isinstance(reg, dict) else {}
+
+
+def _load_signing_key(signing_key_file: Path | None) -> bytes | None:
+    """Read the owner's verification key material from outside the record.
+
+    Supplied via ``--signing-key-file`` (mapped from ``EXCEPTION_SIGNING_KEY`` in
+    CI, which is a repository secret). A missing file is not an error here: the
+    signature check reports "no verification key" and the gate fails closed.
+    """
+    if signing_key_file is None:
+        return None
+    try:
+        return signing_key_file.read_bytes().strip()
+    except OSError:
+        return None
+
+
+def verify_owner_authorization(active: dict, signing_key: bytes | None) -> list[str]:
+    """Prove the ``active`` record is a genuine, unmodified owner decision.
+
+    Returns an empty list only when the embedded authorization is a valid
+    signature over the record content. Kept separate from the scope checks so a
+    failure reads as "this is not an owner decision" rather than "wrong scope".
+    """
+    auth_data = active.get("authorization")
+    if not isinstance(auth_data, dict):
+        return ["no owner authorization block (a bare owner_approval_ref is not "
+                "a verifiable decision)"]
+    auth = Authorization(
+        algorithm=str(auth_data.get("algorithm", "")),
+        signature=str(auth_data.get("signature", "")),
+        signed_digest=str(auth_data.get("signed_digest", "")),
+        approved_by=str(auth_data.get("approved_by", "")),
+        approved_at=str(auth_data.get("approved_at", "")),
+    )
+    return verify_signature(active, auth, signing_key)
+
+
+def verify_revocation_registry(active: dict, registry: dict) -> list[str]:
+    """Check the active record is not listed in the revocation registry.
+
+    A revoked exception ID can never be re-authorised by restoring an older
+    signed copy of the record. The registry is checked independently of the
+    signature, so replay of a pre-revocation signed version still fails.
+    """
+    problems: list[str] = []
+    eid = str(active.get("exception_id", "")).strip()
+    if not eid:
+        return problems
+    entry = registry.get(eid)
+    if not entry:
+        return problems
+    revoked_at = str(entry.get("revoked_at", "unknown time"))
+    reason = str(entry.get("reason", "not recorded"))
+    problems.append(
+        f"exception {eid} is revoked (revoked at {revoked_at}; "
+        f"reason: {reason})"
+    )
+    return problems
 
 
 def verify_active(active: dict, scan: dict, expected_images: set[str],
@@ -139,10 +233,17 @@ def verify_active(active: dict, scan: dict, expected_images: set[str],
                   observed_diff_ids: list[str] | None = None) -> list[str]:
     problems: list[str] = []
 
-    if active.get("status") != "approved":
-        problems.append(f"status is {active.get('status')!r}, not 'approved'")
+    if active.get("status") != "APPROVED_ACTIVE":
+        problems.append(f"status is {active.get('status')!r}, not 'APPROVED_ACTIVE'")
     ref = active.get("owner_approval_ref")
-    if not (isinstance(ref, str) and ref.strip()):
+    signed_id = None
+    auth_block = active.get("authorization")
+    if isinstance(auth_block, dict):
+        # A verifiable owner signature is the approval reference. Whether the
+        # signature is VALID is decided later by verify_owner_authorization; all
+        # this does is stop requiring a second, fakeable string alongside it.
+        signed_id = str(active.get("exception_id") or "").strip() or None
+    if not ((isinstance(ref, str) and ref.strip()) or signed_id):
         problems.append("owner_approval_ref is empty (no owner approval)")
     if active.get("revoked") is True:
         problems.append("exception is revoked")
@@ -237,12 +338,17 @@ def main() -> int:
     ap.add_argument("--controls", type=Path,
                     help="JSON of observed runtime controls")
     ap.add_argument("--now", help="override clock (ISO-8601) for testing")
+    ap.add_argument("--signing-key-file", type=Path,
+                    help="owner verification key (maps from EXCEPTION_SIGNING_KEY); "
+                         "without it no exception can be authorized")
     args = ap.parse_args()
 
     try:
         now = parse_now(args.now)
         scan = load_scan(args.trivy)
-        active = load_manifest(args.exceptions)
+        manifest = load_manifest(args.exceptions)
+        active = active_record(manifest)
+        registry = revocation_registry(manifest)
         # The authoritative observed layer set: the separately generated layers
         # file when supplied, otherwise whatever the scan itself reported. This
         # must be captured BEFORE any override so the manifest is compared
@@ -282,6 +388,17 @@ def main() -> int:
                              args.oci_revision, now,
                              observed_diff_ids=observed_layers) if active else \
         ["no 'active' exception block present (gate blocking)"]
+
+    # Authorization is checked only when a record claims to be active: a genuine
+    # owner signature is required, not merely a non-empty reference string.
+    if active and not problems:
+        problems = verify_owner_authorization(
+            active, _load_signing_key(args.signing_key_file))
+
+    # Revocation registry: a revoked exception ID can never be authorised,
+    # even if a previously signed copy is restored (replay protection).
+    if active and not problems:
+        problems = verify_revocation_registry(active, registry)
 
     if problems:
         print(f"FAIL: {blocking} blocking findings, no active exception",
