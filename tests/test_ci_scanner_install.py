@@ -266,10 +266,9 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
         {"bundle": {"dsseEnvelope": {"payload": payload}}}]})
 
     script = tmp_path / "install.sh"
-    text = _install_body().replace(
-        "set -euo pipefail", "set -eu"  # /bin/sh on the stubbed image is not bash
-    )
-    script.write_text(text, encoding="utf-8", newline="\n")
+    # The workflow runs this step under bash (GH Actions default shell). Keep the
+    # script verbatim; the driver invokes it with bash so inline heredocs work.
+    script.write_text(_install_body(), encoding="utf-8", newline="\n")
     # tmp_path is mounted at /stub inside the container; the stubs live beside it.
     driver = (
         "cp /stub/install.sh /tmp/install.sh; "
@@ -282,7 +281,7 @@ def _run_installer(tmp_path: Path, *, recorded: str, immutable: str = "true",
         f"FAKE_ATTESTATION='{attestation_json}'; export FAKE_ATTESTATION; "
         "mkdir -p /tmp/tool; chmod 0777 /tmp/tool; "
         "sed -i 's#/usr/local/bin#/tmp/tool#g' /tmp/install.sh; "
-        "/bin/sh /tmp/install.sh"
+        "bash /tmp/install.sh"
     )
     return subprocess.run(
         ["docker", "run", "--rm", "--entrypoint", "/bin/sh",

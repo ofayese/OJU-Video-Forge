@@ -365,12 +365,20 @@ jobs:
             echo "FAIL: narration scan report is not parseable JSON" >&2
             exit 1
           fi
+          # The owner signing key is repository/environment-scoped and is NOT
+          # available to pull_request workflows from forks. It is materialised
+          # only when present; its absence fails the gate closed (a fork or an
+          # unapproved branch cannot produce a valid exception).
+          if [ -n "${{ secrets.EXCEPTION_SIGNING_KEY }}" ]; then
+            printf '%s' "${{ secrets.EXCEPTION_SIGNING_KEY }}" > "$RUNNER_TEMP/exception.key"
+          fi
           python scripts/validate_security_exceptions.py \
             --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
             --exceptions docs/reviews/security-exceptions.yaml \
             --oci-revision "$GITHUB_SHA" \
             --layers "$RUNNER_TEMP/narration-layers.json" \
-            --controls "$RUNNER_TEMP/narration-controls.json"
+            --controls "$RUNNER_TEMP/narration-controls.json" \
+            $([ -f "$RUNNER_TEMP/exception.key" ] && echo --signing-key-file "$RUNNER_TEMP/exception.key")
       - name: Scan Docling image for vulnerabilities
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-

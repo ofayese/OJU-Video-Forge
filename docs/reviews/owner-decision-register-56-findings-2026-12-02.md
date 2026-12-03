@@ -1,19 +1,35 @@
 # Owner decision register — 56 residual HIGH findings (narration image)
 
-Prepared 2026-12-02 (closure pass). **Not an approval.** Every row is an individual
-CVE → package → installed-version triple so an exception can be scoped exactly.
-Grouping below is for _review convenience only_; each row keeps its own CVE.
+Prepared 2026-12-02 (closure pass; remediation pass same day). **Not an approval.** Every row is an individual CVE → package → installed-version triple so an exception can be scoped exactly. Grouping below is for _review convenience only_; each row keeps its own CVE.
 
-Image basis: `ovf-narration:closure2` (this branch, `fe7b8ea` + Dockerfile change),
-Trivy 0.76.2, `--severity HIGH,CRITICAL`. `FixedVersion` is empty for every row on
-the pinned trixie base. Verified 2026-12-02.
+Image basis: `ovf-narration:remed` (this branch, `15cc2b7`), Trivy `0.76.2 image`,
+`--severity HIGH,CRITICAL`, DB re-downloaded on 2026-12-02 (see
+`docs/reviews/evidence/2026-12-02-remediation/baseline-meta.json`). **56 HIGH /
+0 CRITICAL, `FixedVersion` empty for every row.**
 
-Decision vocabulary: `REMEDIATED`, `FIX_AVAILABLE`, `UPSTREAM_FIX_PENDING`,
-`REACHABLE`, `PROPOSED_NOT_REACHABLE`, `REACHABILITY_UNDETERMINED`,
-`OWNER_DECISION_REQUIRED`, `APPROVED_EXCEPTION` (only if already authorised).
+### Independent upstream verification (this pass)
 
-Status for every row below: **`UPSTREAM_FIX_PENDING` → `OWNER_DECISION_REQUIRED`**.
-No exception is active.
+Every one of the 56 triples was joined to the **Debian security tracker JSON**
+(`security-tracker.debian.org/tracker/data/json`). For all 56, the `trixie`
+release status is `open` with `fixed_version = null` — i.e. **no fixed version
+in the suite this image uses**. That fits are `NO_SUPPORTED_FIX`; it is not an
+inference from an empty Trivy field. Some also carry a fix in forky/sid (an
+imminent point release); those are flagged below. Evidence:
+`archive-check.out` (every installed package == trixie candidate; `apt-get -s
+upgrade` installs nothing), `tracker2.out`, `suite-fix.out`, `alt-pkgs.out`.
+
+### Remediation options exhausted (this pass)
+
+- **Upgrade:** no newer trixie candidate for any flagged package (`archive-check.out`).
+- **Remove:** only `perl-base` was removable (see Group J); the rest are `Essential`
+  or required by FFmpeg/espeak-ng/Kokoro/Python. `libsqlite3-0` has no reverse
+  dependent yet cannot be removed without invoking undocumented platform-taint
+  behaviour, so it is retained and classified `REACHABILITY_UNDETERMINED`.
+- **Replace:** no `*t64`/alternative package exists in trixie (`alt-pkgs.out`).
+- **Base image:** `python:3.12-slim-trixie` is pinned and current; the only
+  alternative (bookworm) is a *downgrade* (its `libssl3t64` is 3.5.7, older than
+  the installed 3.5.9) and is not supported by this app's trixie-built FFmpeg.
+  Rejected as a count-reduction migration.
 
 ## Group A — util-linux (24 rows)
 
@@ -154,19 +170,63 @@ drift, not a code regression.
 
 ## Decision summary for the owner
 
-1. **Immediate remediation available:** none (no `FixedVersion` in trixie).
-2. **Reachable, no supported fix:** CVE-2026-37555 (libsndfile, write-side),
-   openssl library present on a live TLS path.
-3. **Evidence suggests limited reachability:** util-linux (24), libx11 (3),
-   systemd (2), ncurses (3) — Debian `<no-dsa>` for several.
-4. **Reachability undetermined:** expat (5), sqlite (3), libacl1 (1), openssl
-   CVE-specific paths.
-5. **Additional mitigating controls:** keep `--read-only`, `--cap-drop ALL`,
-   `no-new-privileges`, uid 10001, no inbound listener, no mount/X/QUIC paths;
-   operator-supplied media is the only untrusted input.
-6. **Eligible for proposed, time-limited acceptance:** the `<no-dsa>` groups
-   (util-linux, libx11, systemd, ncurses) on the evidence above — subject to the
-   owner's written decision and the revocation triggers in the register.
+All findings are `NO_SUPPORTED_FIX` in trixie as of 2026-12-02. The choice is
+not "fix or accept"; it is which residual findings to accept, for how long, and
+under which named controls. Recommendations are advisory; the owner decides.
+
+### Option 1 — `APPROVE_TIME_LIMITED_EXCEPTION` (recommended for Groups A, E, G, I)
+
+util-linux (24), systemd (2), libx11 (3), ncurses (3) = 32 findings. Debian
+marks several `<no-dsa> Minor`; the packages are not on the worker's render path.
+Proposed scope: one signable record bound to this image + revision, exact
+installed versions, `expires` = 30 days after approval. Reassess on any
+`FixedVersion`, KEV entry, or image change.
+
+### Option 2 — `REQUIRE_ADDITIONAL_MITIGATION` (recommended for Groups F, H)
+
+libsndfile (1), libacl1 (1). Both are *linked* by real worker processes
+(`espeak-ng`, `cp`), so the earlier "undetermined" label is honest and these are
+the most-exposed single findings. Before accepting: confirm the worker never
+reads attacker-supplied audio through libsndfile (write-only path) and that no
+untrusted client controls the filesystem operations that reach libacl. If both
+hold, they can move to Option 1 in a later cycle.
+
+### Option 3 — `DEFER_PENDING_EVIDENCE` (recommended for Groups B, C, D)
+
+openssl (6), expat (5), sqlite (3). These are transitive and widely loaded;
+the exploit paths are config-/call-site-dependent. Additional evidence that would
+change the decision: a reachability trace showing the specific vulnerable path is
+unreachable with `--network none` + `--read-only` + `CapEff=0`. Until then, treat
+as reachable and prefer remediation over acceptance.
+
+### Option 4 — `REQUIRE_REMEDIATION` (applies to any finding with `FIX_AVAILABLE`)
+
+The gate already blocks an exempted finding the moment Trivy reports a
+`FixedVersion`. No owner action can override that; it is enforced in code.
+
+### Option 5 — `REJECT_RISK`
+
+Available if the owner declines all acceptance. Consequence: the narration gate
+stays red and production deployment remains blocked (not development).
+
+### Grouped record proposal
+
+One record per option group above, each retaining every CVE/package/version
+triple. The signing path is `scripts/author_exception_record.py`; none is signed
+or active. See `docs/operations/SECURITY-EXCEPTIONS.md`.
+
+| Group | Findings | Proposed decision | Default duration |
+| --- | --- | --- | --- |
+| A util-linux | 24 | APPROVE_TIME_LIMITED_EXCEPTION | 30 days |
+| B openssl | 6 | DEFER_PENDING_EVIDENCE | 30 days |
+| C expat | 5 | DEFER_PENDING_EVIDENCE | 30 days |
+| D sqlite | 3 | DEFER_PENDING_EVIDENCE | 30 days |
+| E systemd | 2 | APPROVE_TIME_LIMITED_EXCEPTION | 30 days |
+| F libsndfile | 1 | REQUIRE_ADDITIONAL_MITIGATION | 30 days |
+| G libx11 | 3 | APPROVE_TIME_LIMITED_EXCEPTION | 30 days |
+| H libacl1 | 1 | REQUIRE_ADDITIONAL_MITIGATION | 30 days |
+| I ncurses | 3 | APPROVE_TIME_LIMITED_EXCEPTION | 30 days |
+| J perl-base | 0 | REMEDIATED (closed) | n/a |
 
 Withholding approval keeps the narration security gate red (exit 1) and blocks
 production deployment. It does **not** block merging PR #80 as an integration

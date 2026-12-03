@@ -125,6 +125,10 @@ services:
     # container: the worker imports, runs app.worker_health, and reaches
     # FFmpeg/espeak-ng with CapDrop=[ALL] and no added capabilities.
     build: {context: ., dockerfile: services/worker/Dockerfile}
+    # cpus/mem/pids are a compensating control: they bound the blast radius of a
+    # parser or resource-exhaustion issue in a package that has no upstream fix
+    # yet (see the owner-decision register), and they make FFmpeg's thread count
+    # predictable. The narration worker gains the same shape via compose.narration.yaml.
     cpus: 2.0
     mem_limit: 2g
     pids_limit: 128
