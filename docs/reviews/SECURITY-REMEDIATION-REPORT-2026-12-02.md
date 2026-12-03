@@ -23,10 +23,12 @@ wrong, it is marked _corrected_.
 | Item                        | Value                                                                     |
 | --------------------------- | ------------------------------------------------------------------------- |
 | Repository                  | `c:\Users\akoso\src\OJU-Video-Forge` (worktree of the same repo)          |
-| Starting HEAD               | `fe7b8ea` (PR #80 source head)                                            |
-| Hosted CI tested            | merge commit `f510f46` (= `fe7b8ea` merged into `36e850a`), run `46939430133` |
+| Starting HEAD               | `fe7b8ea` (PR #80 source head at session start)                           |
+| **Final HEAD / remote head** | **`d74b513`** (pushed to `fix/ci-security-remediation`; PR #80 MERGEABLE/CLEAN) |
+| Final hosted Security run   | `47019362153` (head `d74b513`): all steps green except the intended gate  |
+| Authoritative hosted run    | `46982470606` (head `1cd1157`): identical outcome                         |
 | `origin/main`               | `36e850a` (PR #77 merged)                                                 |
-| Working tree                | this branch's closure changes; scratch under ignored `.tmp-*` dirs         |
+| Working tree                | clean; scratch under ignored `.tmp-*` dirs                                |
 | Remotes                     | `origin` = `ofayese/OJU-Video-Forge`                                      |
 
 PR states (queried via `gh` this session):
@@ -196,13 +198,40 @@ exception activated, no finding suppressed.
 
 `SECURITY_REMEDIATION_PENDING_OWNER`
 
-The engineering work is complete and hosted-verified: the secret scan passes on
-the PR's merge commit, the installer verifies the strongest provenance each
-publisher offers, Kokoro is proven with real synthesis, and the image is proven
-functional under hardened runtime. What remains is an **owner decision** on the
-residual HIGH findings that have no supported fix, and on the gitleaks
-authenticity gap. `RELEASE_READY` is not claimed: the security gate fails and
-mandatory approvals are outstanding.
+Final branch `fix/ci-security-remediation`, final HEAD `d74b513` (remote head
+matches). The engineering work is complete and hosted-verified on the final
+commit (`47019362153`): every security step succeeds, the secret scan finds no
+leaks, the installer verifies the strongest provenance each publisher offers,
+the image identity and OCI revision are verified, and the **only** failing step is
+the intended narration HIGH/CRITICAL gate at 56 unapproved findings. Kokoro is
+proven with real synthesis and the image is proven functional under hardened
+runtime. What remains is an **owner decision** on those residual HIGH findings
+(no supported fix exists) and on the gitleaks authenticity gap. `RELEASE_READY` is
+not claimed: the security gate fails by design and mandatory approvals are
+outstanding.
+
+## G. Validation commands (this session, host ERE, 2026-12-02)
+
+| Command | Result |
+| --- | --- |
+| `python -m pytest -q -p no:cacheprovider` (with `GITLEAKS_CONTAINER` set) | 927 passed, 35 skipped, 1 failed (environmental: `test_hardened_folder_has_an_explicit_least_privilege_ace`, localized `BUILTIN\Administrators`; fails identically on unmodified `fe7b8ea`) |
+| `python -m ruff check app tests alembic scripts` | pass |
+| `python -m compileall -q app tests alembic scripts` | pass |
+| `python scripts/validate_repository.py` | pass |
+| `python scripts/validate_acceptance_register.py` | pass |
+| `.venv-lockcheck\python scripts/check_dependency_locks.py` | pass (ambient venv fails on a pip/pip-tools version mismatch, not a lock change) |
+| `docker compose ... config --quiet` (dev, gpu) | pass |
+| frontend `npm run typecheck` / `npm test` | pass; 104/104 tests |
+| gitleaks dir scan of the staged tree (pinned 8.30.1) | 0 findings, exit 0 |
+| gitleaks adversarial matrix + allowlist tests | 17 pass |
+| installer structural + 4 negative + 1 control | 15 pass |
+| narration image build + Trivy | 56 HIGH / 0 CRITICAL, `FixedVersion` empty |
+| runtime probe (read-only, cap-drop ALL, uid 10001) | uid 10001, `CapEff=0`, ffmpeg/ffprobe/x264, ssl, curses, soundfile, espeak-ng all OK |
+| real Kokoro synthesis | 6.0 s WAV, 264,678 bytes, 22050 Hz; second run reuses pipeline |
+
+Not run: production deployment, external publication, backup restoration on real
+data, and the browser upload-to-download acceptance gate (all outside this task's
+authorised scope).
 
 ## Evidence index
 
