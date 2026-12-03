@@ -1,0 +1,83 @@
+name: Security Exception Review
+
+# Report-only reassessment of the owner exception record. This workflow NEVER
+# approves, renews, extends, or weakens anything: it prints a review report and
+# uploads it as an artifact. Turning a report into an approval is a human action
+# (re-sign with scripts/author_exception_record.py).
+#
+# It runs on a schedule and on manual dispatch. It performs no writes to the
+# repository, so repeated runs cannot create duplicate issues or commits.
+
+"on":
+  schedule:
+    # Weekly, Monday 06:17 UTC. Weekly is enough for a 30-day horizon and avoids
+    # noisy daily notifications on a record that is still comfortably in date.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-exception-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: security / exception-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install gate dependencies
+        run: |
+          python -m pip install --disable-pip-version-check \
+            --require-hashes -r requirements-gate.lock.txt
+      # Fetch the upstream status the report compares against. Both are public,
+      # read-only sources. Failure to fetch is not fatal: the report then says
+      # the status is unknown rather than silently assuming "still valid".
+      - name: Fetch Debian tracker status
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/debian-cve.json" \
+            https://security-tracker.debian.org/tracker/data/json || true
+      - name: Fetch CISA KEV catalog
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/kev.json" \
+            https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json \
+            || true
+      - name: Produce reassessment report
+        id: report
+        run: |
+          set +e
+          python scripts/reassess_security_exceptions.py \
+            --exceptions docs/reviews/security-exceptions.yaml \
+            --horizon-days 30 \
+            $( [ -s "$RUNNER_TEMP/debian-cve.json" ] && echo --debian-tracker "$RUNNER_TEMP/debian-cve.json" ) \
+            $( [ -s "$RUNNER_TEMP/kev.json" ] && echo --kev "$RUNNER_TEMP/kev.json" ) \
+            | tee "$RUNNER_TEMP/exception-review.txt"
+          # mode 2 = an active exception is expired or upstream-fixed; surface it
+          # as a failing check so it is visible, but still upload the report.
+          rc=${PIPESTATUS[0]:-$?}
+          echo "exit=$rc" >> "$RUNNER_TEMP/exception-review.txt"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exception-review-report
+          path: ${{ runner.temp }}/exception-review.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Summarise in the job summary
+        run: cat "$RUNNER_TEMP/exception-review.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when an active exception needs action
+        if: ${{ steps.report.outputs.rc == '2' }}
+        run: |
+          echo "An active exception is expired or has an upstream fix pending " >&2
+          echo "remediation. Re-sign with a new owner decision; do not renew " >&2
+          echo "automatically. See the uploaded exception-review-report." >&2
+          exit 1
