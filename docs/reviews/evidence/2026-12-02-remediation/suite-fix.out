@@ -1,0 +1,57 @@
+CVE-2025-69720  src=ncurses
+   fixed_in: {'forky': '6.6+20251231-1', 'sid': '6.6+20251231-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-107494  src=openssl
+   fixed_in: {'bookworm': '0', 'sid': '3.6.5-2'}
+   statuses: {'bookworm': 'resolved', 'forky': 'open', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-113351  src=expat
+   fixed_in: {'forky': '2.10.0-1', 'sid': '2.10.0-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-115506  src=expat
+   fixed_in: {'forky': '2.10.0-1', 'sid': '2.10.0-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-117610  src=expat
+   fixed_in: {'forky': '2.10.0-1', 'sid': '2.10.0-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-118370  src=expat
+   fixed_in: {'forky': '2.10.0-1', 'sid': '2.10.0-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-119373  src=sqlite3
+   fixed_in: {'forky': '3.54.1-1', 'sid': '3.54.1-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-119374  src=sqlite3
+   fixed_in: {'forky': '3.54.1-1', 'sid': '3.54.1-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-119379  src=sqlite3
+   fixed_in: {'forky': '3.54.1-1', 'sid': '3.54.1-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-124709  src=openssl
+   fixed_in: {'bookworm': '0', 'sid': '3.6.5-2'}
+   statuses: {'bookworm': 'resolved', 'forky': 'open', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-137992  src=expat
+   fixed_in: none
+   statuses: {'bookworm': 'open', 'forky': 'open', 'sid': 'open', 'trixie': 'open'}
+CVE-2026-16742  src=systemd
+   fixed_in: {'forky': '261.2-1', 'sid': '261.2-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-37555  src=libsndfile
+   fixed_in: none
+   statuses: {'bookworm': 'open', 'forky': 'open', 'sid': 'open', 'trixie': 'open'}
+CVE-2026-54369  src=acl
+   fixed_in: {'forky': '2.4.0-1', 'sid': '2.4.0-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-76642  src=util-linux
+   fixed_in: {'bookworm': '0', 'forky': '2.42.3-1', 'sid': '2.42.3-1'}
+   statuses: {'bookworm': 'resolved', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-78408  src=util-linux
+   fixed_in: {'bookworm': '0', 'forky': '2.42.4-1', 'sid': '2.42.4-1'}
+   statuses: {'bookworm': 'resolved', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-78409  src=util-linux
+   fixed_in: {'bookworm': '0', 'forky': '2.42.3-1', 'sid': '2.42.3-1'}
+   statuses: {'bookworm': 'resolved', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-78410  src=util-linux
+   fixed_in: {'bookworm': '0', 'forky': '2.42.3-1', 'sid': '2.42.3-1'}
+   statuses: {'bookworm': 'resolved', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}
+CVE-2026-88806  src=libx11
+   fixed_in: {'forky': '2:1.8.14-1', 'sid': '2:1.8.14-1'}
+   statuses: {'bookworm': 'open', 'forky': 'resolved', 'sid': 'resolved', 'trixie': 'open'}

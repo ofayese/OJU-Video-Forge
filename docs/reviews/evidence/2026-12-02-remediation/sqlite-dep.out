@@ -1,0 +1,10 @@
+=== who depends on libsqlite3-0 ===
+  liblastlog2-2
+=== is _sqlite3 used by app/torch/etc? (import check) ===
+sqlite3 imports (stdlib present)
+=== files linking libsqlite3 ===
+  /usr/lib/x86_64-linux-gnu/liblastlog2.so.2.0.0
+  /usr/local/lib/python3.12/lib-dynload/_sqlite3.cpython-312-x86_64-linux-gnu.so
+=== test removal simulation ===
+The following information may help to resolve the situation:
+The following packages have unmet dependencies:

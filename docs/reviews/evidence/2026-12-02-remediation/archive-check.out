@@ -1,0 +1,40 @@
+=== trixie sources ===
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main
+URIs: http://deb.debian.org/debian-security
+Suites: trixie-security
+Components: main
+=== installed vs archive candidate for the flagged packages ===
+libssl3t64               installed=3.5.9-1~deb13u1              candidate=3.5.9-1~deb13u1              same
+openssl                  installed=3.5.9-1~deb13u1              candidate=3.5.9-1~deb13u1              same
+openssl-provider-legacy  installed=3.5.9-1~deb13u1              candidate=3.5.9-1~deb13u1              same
+libexpat1                installed=2.9.0-1~deb13u1              candidate=2.9.0-1~deb13u1              same
+libsqlite3-0             installed=3.46.1-7+deb13u2             candidate=3.46.1-7+deb13u2             same
+libsystemd0              installed=257.13-1~deb13u1             candidate=257.13-1~deb13u1             same
+libudev1                 installed=257.13-1~deb13u1             candidate=257.13-1~deb13u1             same
+libsndfile1              installed=1.2.2-2+deb13u1              candidate=1.2.2-2+deb13u1              same
+libacl1                  installed=2.3.2-2+b1                   candidate=2.3.2-2+b1                   same
+util-linux               installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+libmount1                installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+libblkid1                installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+libuuid1                 installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+libsmartcols1            installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+liblastlog2-2            installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+bsdutils                 installed=1:2.41.5-0+deb13u1           candidate=1:2.41.5-0+deb13u1           same
+mount                    installed=2.41.5-0+deb13u1             candidate=2.41.5-0+deb13u1             same
+libx11-6                 installed=2:1.8.12-1                   candidate=2:1.8.12-1                   same
+libx11-data              installed=2:1.8.12-1                   candidate=2:1.8.12-1                   same
+libx11-xcb1              installed=2:1.8.12-1                   candidate=2:1.8.12-1                   same
+libncursesw6             installed=6.5+20250216-2               candidate=6.5+20250216-2               same
+libtinfo6                installed=6.5+20250216-2               candidate=6.5+20250216-2               same
+ncurses-base             installed=6.5+20250216-2               candidate=6.5+20250216-2               same
+=== package versions of the same name currently in archive ===
+libssl3t64 | 3.5.9-1~deb13u1 | http://deb.debian.org/debian trixie/main amd64 Packages
+libssl3t64 | 3.5.7-1~deb13u3 | http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+ libexpat1 | 2.9.0-1~deb13u1 | http://deb.debian.org/debian trixie/main amd64 Packages
+ libexpat1 | 2.9.0-1~deb13u1 | http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+libsqlite3-0 | 3.46.1-7+deb13u2 | http://deb.debian.org/debian trixie/main amd64 Packages
+util-linux | 2.41.5-0+deb13u1 | http://deb.debian.org/debian trixie/main amd64 Packages
+util-linux | 2.41.5-0+deb13u1 | http://deb.debian.org/debian-security trixie-security/main amd64 Packages
+=== simulated upgrade ===

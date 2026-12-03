@@ -1,0 +1,450 @@
+{
+ "CVE-2025-69720|libncursesw6": [
+  [
+   "ncurses",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2025-69720|libtinfo6": [
+  [
+   "ncurses",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2025-69720|ncurses-base": [
+  [
+   "ncurses",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-107494|libssl3t64": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-107494|openssl": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-107494|openssl-provider-legacy": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-113351|libexpat1": [
+  [
+   "expat",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-115506|libexpat1": [
+  [
+   "expat",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-117610|libexpat1": [
+  [
+   "expat",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-118370|libexpat1": [
+  [
+   "expat",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-119373|libsqlite3-0": [
+  [
+   "sqlite3",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-119374|libsqlite3-0": [
+  [
+   "sqlite3",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-119379|libsqlite3-0": [
+  [
+   "sqlite3",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-124709|libssl3t64": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-124709|openssl": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-124709|openssl-provider-legacy": [
+  [
+   "openssl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-137992|libexpat1": [
+  [
+   "expat",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-16742|libsystemd0": [
+  [
+   "systemd",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-16742|libudev1": [
+  [
+   "systemd",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-37555|libsndfile1": [
+  [
+   "libsndfile",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-54369|libacl1": [
+  [
+   "acl",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|bsdutils": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|libblkid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|liblastlog2-2": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|libmount1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|libsmartcols1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|libuuid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|mount": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-76642|util-linux": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|bsdutils": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|libblkid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|liblastlog2-2": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|libmount1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|libsmartcols1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|libuuid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|mount": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78408|util-linux": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|bsdutils": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|libblkid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|liblastlog2-2": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|libmount1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|libsmartcols1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|libuuid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|mount": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78409|util-linux": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|bsdutils": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|libblkid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|liblastlog2-2": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|libmount1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|libsmartcols1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|libuuid1": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|mount": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-78410|util-linux": [
+  [
+   "util-linux",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-88806|libx11-6": [
+  [
+   "libx11",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-88806|libx11-data": [
+  [
+   "libx11",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ],
+ "CVE-2026-88806|libx11-xcb1": [
+  [
+   "libx11",
+   "open",
+   null,
+   "not yet assigned"
+  ]
+ ]
+}

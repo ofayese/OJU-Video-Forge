@@ -1,0 +1,11 @@
+{
+ "trivy_version": "0.76.2",
+ "report_created_at": "2026-12-03T02:47:26.03079253Z",
+ "scanner_db": "mirror.gcr.io/aquasec/trivy-db:2 (re-downloaded per run; not cached)",
+ "newest_cve_last_modified": "2026-11-30T18:19:58.773Z",
+ "image_id": "sha256:9a5e2c612541d8f059c08d587691615a900df749bd0841c1cb038a7922543e48",
+ "revision": "15cc2b7",
+ "os": "13.8",
+ "high_critical_count": 56,
+ "fixed_versions_present": 0
+}
