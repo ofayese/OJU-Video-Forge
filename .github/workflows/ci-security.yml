@@ -379,8 +379,8 @@ jobs:
           # available to pull_request workflows from forks. It is materialised
           # only when present; its absence fails the gate closed (a fork or an
           # unapproved branch cannot produce a valid exception).
-          if [ -n "${{ secrets.EXCEPTION_SIGNING_KEY }}" ]; then
-            printf '%s' "${{ secrets.EXCEPTION_SIGNING_KEY }}" > "$RUNNER_TEMP/exception.key"
+          if [ -n "$EXCEPTION_SIGNING_KEY" ]; then
+            printf '%s' "$EXCEPTION_SIGNING_KEY" > "$RUNNER_TEMP/exception.key"
           fi
           signing_args=()
           if [ -f "$RUNNER_TEMP/exception.key" ]; then
@@ -393,6 +393,8 @@ jobs:
             --layers "$RUNNER_TEMP/narration-layers.json" \
             --controls "$RUNNER_TEMP/narration-controls.json" \
             "${signing_args[@]}"
+        env:
+          EXCEPTION_SIGNING_KEY: ${{ secrets.EXCEPTION_SIGNING_KEY }}
       - name: Scan Docling image for vulnerabilities
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-
