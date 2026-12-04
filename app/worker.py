@@ -278,6 +278,8 @@ def _generate_wan22(job, output_dir, artifact_id=None, heartbeat=None):
         while time.monotonic() < deadline:
             if heartbeat is not None:
                 heartbeat.tick()
+            if _cancel_requested(job.id):
+                raise JobCancelledError()
             remaining = deadline - time.monotonic()
             acquired = lock.acquire(blocking=True, blocking_timeout=min(1.0, remaining))
             if acquired:
@@ -301,7 +303,7 @@ def _generate_wan22(job, output_dir, artifact_id=None, heartbeat=None):
             adapter.wait_for_completion(
                 submission.prompt_id,
                 timeout=GPU_WAIT_SECONDS,
-                on_poll=heartbeat.tick if heartbeat is not None else None,
+                on_poll=heartbeat if heartbeat is not None else None,
             )
             outputs = adapter.retrieve_outputs(submission)
         if len(outputs) != 1:
@@ -760,7 +762,15 @@ def execute(job_id: str):
                 output_dir = ARTIFACT_ROOT / job.id
                 output_dir.mkdir(mode=0o750, parents=True, exist_ok=False)
                 artifact_id = str(uuid.uuid4())
-                artifact = _generate_wan22(job, output_dir, artifact_id, heartbeat=heartbeat)
+
+                def poll_with_cancel():
+                    heartbeat.tick()
+                    if _cancel_requested(job_id):
+                        raise JobCancelledError()
+
+                artifact = _generate_wan22(
+                    job, output_dir, artifact_id, heartbeat=poll_with_cancel
+                )
                 artifact_path = private_file(ARTIFACT_ROOT, artifact)
                 artifact_sha256 = sha256(artifact_path)
                 db.add(WorkflowArtifact(
