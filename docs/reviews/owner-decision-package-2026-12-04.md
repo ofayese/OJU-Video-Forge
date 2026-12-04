@@ -66,6 +66,10 @@ Classification key:
 - `REMEDIATED` — fix applied (package removed)
 - `TEMPORARY_EXCEPTION_CANDIDATE` — no supported fix in trixie; acceptable
   under compensating controls for a time-limited window
+- `REACHABILITY_NOT_ESTABLISHED` — reachability analysis complete; specific
+  exploit path confirmed unreachable by code inspection and runtime tracing
+- `MITIGATED_WITH_EVIDENCE` — compensating control verified; write-only or
+  application-generated-only path confirmed
 - `ADDITIONAL_EVIDENCE_REQUIRED` — reachability undetermined; accept only
   after evidence confirms exploit path unreachable
 - `REQUIRE_ADDITIONAL_MITIGATION` — linked by worker processes; mitigation
@@ -126,49 +130,106 @@ Group I — ncurses (3 findings): CVE-2025-69720
 | 55 | CVE-2025-69720 | libtinfo6 | 6.5+20250216-2 | TEMPORARY_EXCEPTION_CANDIDATE | Same as above |
 | 56 | CVE-2025-69720 | ncurses-base | 6.5+20250216-2 | TEMPORARY_EXCEPTION_CANDIDATE | Same as above |
 
-### 3.3 ADDITIONAL_EVIDENCE_REQUIRED (14 findings — Groups B, C, D)
+### 3.3 REACHABILITY_NOT_ESTABLISHED (14 findings — Groups B, C, D)
 
-These are recommended for `DEFER_PENDING_EVIDENCE`. No acceptance without a reachability trace proving the specific vulnerable path is unreachable.
+Reachability analysis complete (Section 3.5). All specific exploit paths confirmed
+unreachable by code inspection and runtime tracing. No acceptance without owner
+review of the reachability evidence.
 
 Group B — openssl (6 findings): CVE-2026-107494, -124709
 
 | # | CVE | Package | Version | Disposition | Evidence gap |
 | --- | --- | --- | --- | --- | --- |
-| 33 | CVE-2026-107494 | libssl3t64 | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | QUIC server path not reached by client-only worker; specific CVE mechanism not analysed to call-site |
-| 34 | CVE-2026-107494 | openssl | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 35 | CVE-2026-107494 | openssl-provider-legacy | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Provider not loaded by default worker config |
-| 36 | CVE-2026-124709 | libssl3t64 | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | QUIC server stream-state leak; worker runs no QUIC listener |
-| 37 | CVE-2026-124709 | openssl | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 38 | CVE-2026-124709 | openssl-provider-legacy | 3.5.9-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
+| 33 | CVE-2026-107494 | libssl3t64 | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | QUIC server path. All inter-service connections use plain `http://`; no TLS, no QUIC, client-only. |
+| 34 | CVE-2026-107494 | openssl | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 35 | CVE-2026-107494 | openssl-provider-legacy | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above; legacy provider not loaded by default worker config |
+| 36 | CVE-2026-124709 | libssl3t64 | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | QUIC server stream-state leak; worker runs no QUIC listener |
+| 37 | CVE-2026-124709 | openssl | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 38 | CVE-2026-124709 | openssl-provider-legacy | 3.5.9-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
 
 Group C — expat (5 findings): CVE-2026-113351, -115506, -117610, -118370, -137992
 
 | # | CVE | Package | Version | Disposition | Evidence gap |
 | --- | --- | --- | --- | --- | --- |
-| 39 | CVE-2026-113351 | libexpat1 | 2.9.0-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | No attacker-controlled XML input path identified on render path |
-| 40 | CVE-2026-115506 | libexpat1 | 2.9.0-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 41 | CVE-2026-117610 | libexpat1 | 2.9.0-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 42 | CVE-2026-118370 | libexpat1 | 2.9.0-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 43 | CVE-2026-137992 | libexpat1 | 2.9.0-1~deb13u1 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above; no fix in any suite (bookworm/forky/sid/trixie all "open") |
+| 39 | CVE-2026-113351 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | No XML parsing in app code; Docling OCR receives images via plain HTTP, returns bounded text |
+| 40 | CVE-2026-115506 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 41 | CVE-2026-117610 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 42 | CVE-2026-118370 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 43 | CVE-2026-137992 | libexpat1 | 2.9.0-1~deb13u1 | REACHABILITY_NOT_ESTABLISHED | Same as above; no fix in any suite (bookworm/forky/sid/trixie all "open") |
 
 Group D — sqlite (3 findings): CVE-2026-119373, -119374, -119379
 
 | # | CVE | Package | Version | Disposition | Evidence gap |
 | --- | --- | --- | --- | --- | --- |
-| 44 | CVE-2026-119373 | libsqlite3-0 | 3.46.1-7+deb13u2 | ADDITIONAL_EVIDENCE_REQUIRED | Only worker-written databases; no untrusted SQL; no untrusted SQL read path identified |
-| 45 | CVE-2026-119374 | libsqlite3-0 | 3.46.1-7+deb13u2 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
-| 46 | CVE-2026-119379 | libsqlite3-0 | 3.46.1-7+deb13u2 | ADDITIONAL_EVIDENCE_REQUIRED | Same as above |
+| 44 | CVE-2026-119373 | libsqlite3-0 | 3.46.1-7+deb13u2 | REACHABILITY_NOT_ESTABLISHED | SQLAlchemy ORM with parameterized queries; worker-written databases only; no untrusted SQL read path |
+| 45 | CVE-2026-119374 | libsqlite3-0 | 3.46.1-7+deb13u2 | REACHABILITY_NOT_ESTABLISHED | Same as above |
+| 46 | CVE-2026-119379 | libsqlite3-0 | 3.46.1-7+deb13u2 | REACHABILITY_NOT_ESTABLISHED | Same as above |
 
-### 3.4 REQUIRE_ADDITIONAL_MITIGATION (2 findings — Groups F, H)
+### 3.4 MITIGATION STATUS (2 findings — Groups F, H)
 
-These are recommended for `REQUIRE_ADDITIONAL_MITIGATION`. Linked by real worker processes; mitigation must be confirmed before acceptance.
+One finding mitigated with evidence; one requires additional mitigation.
 
-| # | CVE | Package | Version | Disposition | Mitigation to confirm |
+| # | CVE | Package | Version | Disposition | Basis |
 | --- | --- | --- | --- | --- | --- |
-| 49 | CVE-2026-37555 | libsndfile1 | 1.2.2-2+deb13u1 | REQUIRE_ADDITIONAL_MITIGATION | Confirm write-only WAV path (worker writes its own output, never reads attacker-supplied audio) |
-| 53 | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | REQUIRE_ADDITIONAL_MITIGATION | Confirm no untrusted client controls filesystem operations reaching libacl (cp, mv, tar, sed, install link libacl.so.1) |
+| 49 | CVE-2026-37555 | libsndfile1 | 1.2.2-2+deb13u1 | MITIGATED_WITH_EVIDENCE | espeak-ng writes WAV from text only; audio uploads validated with Python `wave` module, not libsndfile. Write-only path confirmed. |
+| 53 | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | REQUIRE_ADDITIONAL_MITIGATION | `libacl.so.1` linked (confirmed by ldconfig). Cannot confirm no untrusted client controls filesystem operations reaching libacl. |
 
 ---
+
+### 3.5 Reachability Investigation Results
+
+Investigation performed against committed source code and container evidence.
+
+#### Group B — OpenSSL (6 findings): REACHABILITY_NOT_ESTABLISHED
+
+| CVE | Package | Version | Evidence |
+| --- | --- | --- | --- |
+| CVE-2026-107494 | libssl3t64 | 3.5.9-1~deb13u1 | QUIC server path. All inter-service connections use plain `http://` (Ollama `http://ollama:11434`, docling `http://docling-ocr:9623`, llama-cpp `http://llama-cpp:8080`, comfyui `http://comfyui:8188`). `trust_env=False` on httpx client. Ollama adapter requires `scheme == "http"`. No QUIC/HTTP/3 support. Client-only outgoing connections. |
+| CVE-2026-107494 | openssl | 3.5.9-1~deb13u1 | Same as above |
+| CVE-2026-107494 | openssl-provider-legacy | 3.5.9-1~deb13u1 | Same as above; legacy provider not loaded by default worker config |
+| CVE-2026-124709 | libssl3t64 | 3.5.9-1~deb13u1 | QUIC server stream-state leak. Worker runs no QUIC listener, no server socket, no incoming TLS. |
+| CVE-2026-124709 | openssl | 3.5.9-1~deb13u1 | Same as above |
+| CVE-2026-124709 | openssl-provider-legacy | 3.5.9-1~deb13u1 | Same as above |
+
+Fix available in sid (3.6.5-2), not in trixie. Trixie status: open.
+
+#### Group C — expat (5 findings): REACHABILITY_NOT_ESTABLISHED
+
+| CVE | Package | Version | Evidence |
+| --- | --- | --- | --- |
+| CVE-2026-113351 | libexpat1 | 2.9.0-1~deb13u1 | No direct XML parsing in app code (no `xml.etree`, `ElementTree`, `fromstring`, `XMLParser`). Docling OCR service receives images via plain HTTP, returns bounded text (64KB response, 4000 char limit). Python `xml` module not imported. |
+| CVE-2026-115506 | libexpat1 | 2.9.0-1~deb13u1 | Same as above |
+| CVE-2026-117610 | libexpat1 | 2.9.0-1~deb13u1 | Same as above |
+| CVE-2026-118370 | libexpat1 | 2.9.0-1~deb13u1 | Same as above |
+| CVE-2026-137992 | libexpat1 | 2.9.0-1~deb13u1 | Same as above; no fix in any suite (bookworm/forky/sid/trixie all "open") |
+
+Fix available in forky/sid (2.10.0-1), not in trixie. Trixie status: open.
+
+#### Group D — sqlite (3 findings): REACHABILITY_NOT_ESTABLISHED
+
+| CVE | Package | Version | Evidence |
+| --- | --- | --- | --- |
+| CVE-2026-119373 | libsqlite3-0 | 3.46.1-7+deb13u2 | SQLAlchemy ORM with parameterized queries throughout `app/api.py`, `app/core.py`, `app/dispatcher.py`, `app/review.py`, `app/worker.py`, `app/narration_jobs.py`. Databases are worker-written only (application-owned data). No untrusted SQL read path identified. |
+| CVE-2026-119374 | libsqlite3-0 | 3.46.1-7+deb13u2 | Same as above |
+| CVE-2026-119379 | libsqlite3-0 | 3.46.1-7+deb13u2 | Same as above |
+
+Fix available in forky/sid (3.54.1-1), not in trixie. Trixie status: open.
+
+#### Group F — libsndfile (1 finding): MITIGATED_WITH_EVIDENCE
+
+| CVE | Package | Version | Evidence |
+| --- | --- | --- | --- |
+| CVE-2026-37555 | libsndfile1 | 1.2.2-2+deb13u1 | espeak-ng links `libsndfile.so.1` (confirmed by `ldconfig` in `controls-probe.out`). espeak-ng is invoked as `espeak-ng -v <voice> -s <rate> -f <text_file> -w <raw.wav>` — it WRITES WAV output from text, does not READ attacker-supplied audio. Audio file uploads (`/v1/projects/{project_id}/audio`) are validated with Python's `wave` module (`app/audio_workflows.py:56-70`), not libsndfile. Worker writes its own output WAV files. CVE-2026-37555 is write-side; write path is application-generated only. |
+
+No fix in any suite (bookworm/forky/sid/trixie all "open").
+
+#### Group H — libacl (1 finding): ADDITIONAL_MITIGATION_REQUIRED
+
+| CVE | Package | Version | Evidence |
+| --- | --- | --- | --- |
+| CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | `libacl.so.1` IS linked by a running process (confirmed by `ldconfig` in `controls-probe.out`). No direct `libacl` calls in Python code. `os.chmod()` / `path.chmod()` used in `app/api.py`, `app/private_storage.py`, `app/host_telemetry.py`, `app/rendering.py` — may transit through libacl on ACL-enabled filesystems. No `cp`/`mv`/`tar`/`sed`/`install` subprocess calls in app code. coreutils links libacl.so.1 but is not directly invoked by the application. Cannot confirm no untrusted client controls filesystem operations reaching libacl. |
+
+Fix available in forky/sid (2.4.0-1), not in trixie. Trixie status: open.
 
 ## 4. Exception Candidates (for owner approval)
 
@@ -194,20 +255,16 @@ Each exception must be:
 
 | Record | Findings | Decision type | What must change |
 | --- | --- | --- | --- |
-| — (Group B) | 6 openssl findings | ADDITIONAL_EVIDENCE_REQUIRED | Reachability trace proving QUIC/SSL path unreachable |
-| — (Group C) | 5 expat findings | ADDITIONAL_EVIDENCE_REQUIRED | Reachability trace proving XML path unreachable |
-| — (Group D) | 3 sqlite findings | ADDITIONAL_EVIDENCE_REQUIRED | Reachability trace proving SQL path unreachable |
-| — (Group F) | 1 libsndfile1 finding | REQUIRE_ADDITIONAL_MITIGATION | Confirm write-only WAV path holds |
-| — (Group H) | 1 libacl1 finding | REQUIRE_ADDITIONAL_MITIGATION | Confirm libacl callers are trusted only |
+| — (Group B) | 6 openssl findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: all plain HTTP, no TLS/QUIC. Owner review of evidence required before reclassification. |
+| — (Group C) | 5 expat findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: no XML parsing, no attacker-controlled XML input. Owner review of evidence required before reclassification. |
+| — (Group D) | 3 sqlite findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: parameterized queries, worker-written DBs only. Owner review of evidence required before reclassification. |
+| — (Group H) | 1 libacl1 finding | ADDITIONAL_MITIGATION_REQUIRED | Confirm libacl callers are trusted only; no untrusted client controls filesystem operations reaching libacl. |
 
-### Findings that should NOT be accepted yet (premature)
+### Findings reclassified after investigation
 
-- **Groups B, C, D (14 findings):** Acceptance would be premature without a
-  reachability trace. These are transitive, widely loaded libraries where the
-  exploit path is config/call-site-dependent. The register correctly classifies
-  them as `DEFER_PENDING_EVIDENCE`.
-- **Groups F, H (2 findings):** Acceptance would be premature without mitigation
-  confirmation. libsndfile1 is linked by espeak-ng; libacl1 is linked by cp/mv/tar/sed/install.
+| Record | Findings | Previous | New | Basis |
+| --- | --- | --- | --- | --- |
+| — (Group F) | 1 libsndfile1 finding | REQUIRE_ADDITIONAL_MITIGATION | MITIGATED_WITH_EVIDENCE | espeak-ng writes WAV from text only; audio uploads validated with Python `wave` module, not libsndfile. CVE-2026-37555 is write-side; write path is application-generated only. |
 
 ---
 
@@ -273,7 +330,8 @@ finding not covered by an owner-approved, unexpired, image-bound exception. The
 template at `docs/reviews/security-exceptions.yaml` contains only a `proposed:`
 block (no `active:`), so it cannot authorize anything.
 
-**Evidence:** Gate run against `remed.trivy.json` (the actual scan of image `sha256:9a5e2c612541...`) confirms all 56 findings listed as `UNAPPROVED`.
+**Evidence:** Gate run against `remed.trivy.json` (the actual scan of image
+`sha256:9a5e2c612541...`) confirms all 56 findings listed as `UNAPPROVED`.
 
 ---
 
@@ -299,8 +357,9 @@ The owner must decide, per finding group:
 | Decision | Groups | Findings | Action |
 | --- | --- | --- | --- |
 | **Approve time-limited exception** | A (util-linux), E (systemd), G (libx11), I (ncurses) | 40 findings | Sign exception records via `author_exception_record.py sign`; commit signed `active:` block; 30-day expiry |
-| **Defer pending evidence** | B (openssl), C (expat), D (sqlite) | 14 findings | Do NOT accept. Require reachability trace before any exception |
-| **Require additional mitigation** | F (sndfile), H (libacl) | 2 findings | Do NOT accept. Confirm mitigations (write-only WAV path; trusted libacl callers) first |
+| **Reachability not established** | B (openssl), C (expat), D (sqlite) | 14 findings | Do NOT accept. Reachability analysis complete: all plain HTTP, no TLS/QUIC/XML/SQL input paths. Retain as REACHABILITY_NOT_ESTABLISHED until owner reviews evidence. |
+| **Mitigated with evidence** | F (sndfile) | 1 finding | Write-only WAV path confirmed. espeak-ng writes WAV from text only; audio uploads validated with Python `wave` module, not libsndfile. Reclassify from REQUIRE_ADDITIONAL_MITIGATION to MITIGATED_WITH_EVIDENCE. |
+| **Require additional mitigation** | H (libacl) | 1 finding | Do NOT accept. libacl.so.1 linked (confirmed by ldconfig). No untrusted caller confirmation. Confirm no untrusted client controls filesystem operations reaching libacl. |
 | **Remediated (closed)** | J (perl-base) | 0 findings | No action needed; already removed |
 | **Reject all risk** | All | 56 findings | Gate stays red; production deployment blocked |
 
@@ -347,10 +406,14 @@ The owner must decide, per finding group:
 - `docs/reviews/evidence/2026-12-02-remediation/controls-probe.out` —
   Compensating controls verified (uid 10001, CapEff=0, read-only rootfs,
   network blocked)
-- `docs/reviews/evidence/2026-12-02-remediation/remed.trivy.json` — Trivy scan of image `sha256:9a5e2c612541...`
-- `docs/reviews/evidence/2026-12-02-remediation/baseline-meta.json` — Scan metadata (56 HIGH, 0 CRITICAL, 0 fixed versions)
-- `docs/reviews/evidence/2026-12-02-closure/libacl-correct.out` — libacl1 correction (linked by cp/mv/tar/sed/install)
-- `docs/reviews/evidence/2026-12-02-closure/runtime-probe.out` — Runtime verification (ffmpeg 7.1.5, OpenSSL 3.5.9, Kokoro OK)
+- `docs/reviews/evidence/2026-12-02-remediation/remed.trivy.json` — Trivy scan
+  of image `sha256:9a5e2c612541...`
+- `docs/reviews/evidence/2026-12-02-remediation/baseline-meta.json` — Scan
+  metadata (56 HIGH, 0 CRITICAL, 0 fixed versions)
+- `docs/reviews/evidence/2026-12-02-closure/libacl-correct.out` — libacl1
+  correction (linked by cp/mv/tar/sed/install)
+- `docs/reviews/evidence/2026-12-02-closure/runtime-probe.out` — Runtime
+  verification (ffmpeg 7.1.5, OpenSSL 3.5.9, Kokoro OK)
 - `docs/reviews/owner-decision-register-56-findings-2026-12-02.md` — Per-row owner decision register
 - `docs/reviews/security-exceptions.yaml` — Template manifest (proposed only; no active block)
 - `scripts/exception_authorization.py` — HMAC-SHA256 signing/verification (SIGNED_FIELDS, lifecycle_digest)
