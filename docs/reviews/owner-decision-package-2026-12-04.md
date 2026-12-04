@@ -172,7 +172,7 @@ One finding mitigated with evidence; one requires additional mitigation.
 | # | CVE | Package | Version | Disposition | Basis |
 | --- | --- | --- | --- | --- | --- |
 | 49 | CVE-2026-37555 | libsndfile1 | 1.2.2-2+deb13u1 | MITIGATED_WITH_EVIDENCE | espeak-ng writes WAV from text only; audio uploads validated with Python `wave` module, not libsndfile. Write-only path confirmed. |
-| 53 | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | REQUIRE_ADDITIONAL_MITIGATION | `libacl.so.1` linked (confirmed by ldconfig). Cannot confirm no untrusted client controls filesystem operations reaching libacl. |
+| 53 | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | REQUIRE_ADDITIONAL_MITIGATION | libacl1 appears unused (no shared libs link it, no binaries reference its symbols, pylibacl not importable). Removal candidate — needs verification in a disposable candidate image. Until removal is tested, retain as REQUIRE_ADDITIONAL_MITIGATION. |
 
 ---
 
@@ -223,11 +223,11 @@ Fix available in forky/sid (3.54.1-1), not in trixie. Trixie status: open.
 
 No fix in any suite (bookworm/forky/sid/trixie all "open").
 
-#### Group H — libacl (1 finding): ADDITIONAL_MITIGATION_REQUIRED
+#### Group H — libacl (1 finding): REQUIRE_ADDITIONAL_MITIGATION
 
 | CVE | Package | Version | Evidence |
 | --- | --- | --- | --- |
-| CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | `libacl.so.1` IS linked by a running process (confirmed by `ldconfig` in `controls-probe.out`). No direct `libacl` calls in Python code. `os.chmod()` / `path.chmod()` used in `app/api.py`, `app/private_storage.py`, `app/host_telemetry.py`, `app/rendering.py` — may transit through libacl on ACL-enabled filesystems. No `cp`/`mv`/`tar`/`sed`/`install` subprocess calls in app code. coreutils links libacl.so.1 but is not directly invoked by the application. Cannot confirm no untrusted client controls filesystem operations reaching libacl. |
+| CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | libacl-probe evidence: no shared libs link libacl, no binaries reference libacl symbols (`acl_get_file`/`getxattr`), `pylibacl(posix1e)` not importable. `os.getxattr`/`os.setxattr`/`os.listxattr` are Python builtins using glibc syscalls directly, not libacl. `libacl.so.2` not owned by any installed package. `ldconfig` lists `libacl.so.1` but nothing in the image loads it. **Removal candidate**: libacl1 appears to be dead weight installed as a transitive dependency. Removal needs verification in a disposable candidate image (`apt-get -s remove libacl1` then functional tests). Until removal is verified, retain as REQUIRE_ADDITIONAL_MITIGATION. |
 
 Fix available in forky/sid (2.4.0-1), not in trixie. Trixie status: open.
 
@@ -258,7 +258,7 @@ Each exception must be:
 | — (Group B) | 6 openssl findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: all plain HTTP, no TLS/QUIC. Owner review of evidence required before reclassification. |
 | — (Group C) | 5 expat findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: no XML parsing, no attacker-controlled XML input. Owner review of evidence required before reclassification. |
 | — (Group D) | 3 sqlite findings | REACHABILITY_NOT_ESTABLISHED | Reachability analysis complete: parameterized queries, worker-written DBs only. Owner review of evidence required before reclassification. |
-| — (Group H) | 1 libacl1 finding | ADDITIONAL_MITIGATION_REQUIRED | Confirm libacl callers are trusted only; no untrusted client controls filesystem operations reaching libacl. |
+| — (Group H) | 1 libacl1 finding | REQUIRE_ADDITIONAL_MITIGATION | libacl1 appears unused (probe: no shared libs link it, no binaries reference its symbols). Verify removal in disposable candidate image; if removal passes functional tests, reclassify as REMEDIATED. |
 
 ### Findings reclassified after investigation
 
@@ -359,7 +359,7 @@ The owner must decide, per finding group:
 | **Approve time-limited exception** | A (util-linux), E (systemd), G (libx11), I (ncurses) | 40 findings | Sign exception records via `author_exception_record.py sign`; commit signed `active:` block; 30-day expiry |
 | **Reachability not established** | B (openssl), C (expat), D (sqlite) | 14 findings | Do NOT accept. Reachability analysis complete: all plain HTTP, no TLS/QUIC/XML/SQL input paths. Retain as REACHABILITY_NOT_ESTABLISHED until owner reviews evidence. |
 | **Mitigated with evidence** | F (sndfile) | 1 finding | Write-only WAV path confirmed. espeak-ng writes WAV from text only; audio uploads validated with Python `wave` module, not libsndfile. Reclassify from REQUIRE_ADDITIONAL_MITIGATION to MITIGATED_WITH_EVIDENCE. |
-| **Require additional mitigation** | H (libacl) | 1 finding | Do NOT accept. libacl.so.1 linked (confirmed by ldconfig). No untrusted caller confirmation. Confirm no untrusted client controls filesystem operations reaching libacl. |
+| **Require additional mitigation** | H (libacl) | 1 finding | Do NOT accept. libacl1 appears unused (no shared libs link it, no binaries reference its symbols). Removal candidate — test in disposable candidate image first. If removal breaks functional tests, retain as TEMPORARY_EXCEPTION_CANDIDATE with 30-day expiry. |
 | **Remediated (closed)** | J (perl-base) | 0 findings | No action needed; already removed |
 | **Reject all risk** | All | 56 findings | Gate stays red; production deployment blocked |
 
