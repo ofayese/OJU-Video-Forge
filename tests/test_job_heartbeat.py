@@ -375,16 +375,17 @@ def test_heartbeat_ticks_during_simulated_long_lock_wait():
     waiting for GPU capacity is not mistaken for a dead worker.
     """
     job_id = _new_job(operation="wan22_t2v")
-    heartbeat = worker._JobHeartbeat(job_id, interval=0.01)
 
-    tick_times = []
-    original_tick = heartbeat.tick
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_times = []
 
-    def counting_tick():
-        tick_times.append(time.monotonic())
-        original_tick()
+        def tick(self):
+            self.tick_times.append(time.monotonic())
+            super().tick()
 
-    heartbeat.tick = counting_tick
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
 
     # Simulate the lock acquisition loop from _generate_wan22: a lock that is
     # never available, so the loop runs until the deadline.
@@ -400,8 +401,8 @@ def test_heartbeat_ticks_during_simulated_long_lock_wait():
         time.sleep(min(0.1, remaining))
 
     assert not lock_acquired
-    assert len(tick_times) >= 3, (
-        f"Expected heartbeat to tick multiple times during lock wait, got {len(tick_times)}"
+    assert len(heartbeat.tick_times) >= 3, (
+        f"Expected heartbeat to tick multiple times during lock wait, got {len(heartbeat.tick_times)}"
     )
 
 
@@ -413,7 +414,6 @@ def test_heartbeat_ticks_during_contended_lock_acquisition(monkeypatch):
     path in ``_generate_wan22`` without needing a real Redis.
     """
     job_id = _new_job(operation="wan22_t2v")
-    tick_times = []
 
     class FakeLock:
         def acquire(self, blocking=True, blocking_timeout=None, token=None):
@@ -435,14 +435,16 @@ def test_heartbeat_ticks_during_contended_lock_acquisition(monkeypatch):
         classmethod(lambda cls, *a, **k: FakeRedis()),
     )
 
-    heartbeat = worker._JobHeartbeat(job_id, interval=0.01)
-    original_tick = heartbeat.tick
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_times = []
 
-    def counting_tick():
-        tick_times.append(time.monotonic())
-        original_tick()
+        def tick(self):
+            self.tick_times.append(time.monotonic())
+            super().tick()
 
-    heartbeat.tick = counting_tick
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
 
     # Simulate the lock acquisition loop from _generate_wan22 with a 0.5s deadline
     deadline = time.monotonic() + 0.5
@@ -456,8 +458,8 @@ def test_heartbeat_ticks_during_contended_lock_acquisition(monkeypatch):
             break
 
     assert not acquired
-    assert len(tick_times) >= 2, (
-        f"Expected heartbeat to tick multiple times during lock wait, got {len(tick_times)}"
+    assert len(heartbeat.tick_times) >= 2, (
+        f"Expected heartbeat to tick multiple times during lock wait, got {len(heartbeat.tick_times)}"
     )
 
 
@@ -506,16 +508,17 @@ def test_gpu_lock_deadline_respected_with_heartbeat():
     """The lock acquisition loop stops at GPU_WAIT_SECONDS even if the lock
     is never available, and the heartbeat ticks until then."""
     job_id = _new_job(operation="wan22_t2v")
-    heartbeat = worker._JobHeartbeat(job_id, interval=0.01)
 
-    tick_count = {"n": 0}
-    original_tick = heartbeat.tick
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_count = 0
 
-    def counting_tick():
-        tick_count["n"] += 1
-        original_tick()
+        def tick(self):
+            self.tick_count += 1
+            super().tick()
 
-    heartbeat.tick = counting_tick
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
 
     deadline = time.monotonic() + 0.3
     acquired = False
@@ -529,6 +532,6 @@ def test_gpu_lock_deadline_respected_with_heartbeat():
         time.sleep(min(0.05, remaining))
 
     assert not acquired
-    assert tick_count["n"] >= 2, (
-        f"Expected heartbeat to tick before deadline, got {tick_count['n']}"
+    assert heartbeat.tick_count >= 2, (
+        f"Expected heartbeat to tick before deadline, got {heartbeat.tick_count}"
     )
