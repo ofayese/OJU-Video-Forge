@@ -28,9 +28,10 @@ paths = [
   '''(?i)(^|/)trivy_render_worker_(latest|reconciliation)\.json$''',
   '''(?i)(^|/)scan_artifacts/[A-Za-z0-9._-]+\.trivy\.json$''',
   '''(?i)(^|/)docs/reviews/evidence/2026-12-02-closure/(closure|closure2-minimized)\.trivy\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-12-02-remediation/remed\.trivy\.json$''',
   '''(?i)(^|/)trivy_minimal_ffmpeg\.json$''',
 ]
-regexTarget = "match"
+regexTarget = "secret"
 regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
 
 # Deployment evidence records immutable image identities. Those values are
