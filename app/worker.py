@@ -266,14 +266,28 @@ def _generate_wan22(job, output_dir, artifact_id=None, heartbeat=None):
     try:
         work_dir.mkdir(mode=0o700)
         lock = redis_client.lock(
-            GPU_LOCK_NAME, timeout=GPU_LOCK_SECONDS, blocking_timeout=GPU_WAIT_SECONDS
+            GPU_LOCK_NAME, timeout=GPU_LOCK_SECONDS
         )
-        # Tick before the (possibly long) GPU admission wait.
-        if heartbeat is not None:
-            heartbeat.tick()
-        acquired = lock.acquire(blocking=True)
+        # Acquire the GPU lock with periodic heartbeat ticks so a long admission
+        # wait does not stall the job's liveness signal and trigger false stale
+        # recovery. Each acquisition attempt is bounded to one second; the
+        # heartbeat ticks between attempts while the total wait is bounded by
+        # GPU_WAIT_SECONDS.
+        deadline = time.monotonic() + GPU_WAIT_SECONDS
+        acquired = False
+        while time.monotonic() < deadline:
+            if heartbeat is not None:
+                heartbeat.tick()
+            remaining = deadline - time.monotonic()
+            acquired = lock.acquire(blocking=True, blocking_timeout=min(1.0, remaining))
+            if acquired:
+                break
         if not acquired:
-            raise RuntimeError("GPU generation capacity is busy")
+            if heartbeat is not None:
+                heartbeat.tick()
+            acquired = lock.acquire(blocking=False)
+            if not acquired:
+                raise RuntimeError("GPU generation capacity is busy")
         with ComfyUIAdapter(
             settings.comfyui_url,
             registry,

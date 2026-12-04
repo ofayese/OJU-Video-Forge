@@ -28,9 +28,11 @@ class FakeLock:
     def __init__(self):
         self.acquired = False
         self.released = False
+        self.acquire_calls = []
 
-    def acquire(self, *, blocking):
+    def acquire(self, *, blocking, blocking_timeout=None):
         assert blocking is True
+        self.acquire_calls.append(blocking_timeout)
         self.acquired = True
         return True
 
@@ -43,10 +45,9 @@ class FakeRedis:
         self.lock_value = FakeLock()
         self.closed = False
 
-    def lock(self, name, *, timeout, blocking_timeout):
+    def lock(self, name, *, timeout):
         assert name == worker.GPU_LOCK_NAME
         assert timeout == worker.GPU_LOCK_SECONDS
-        assert blocking_timeout == worker.GPU_WAIT_SECONDS
         return self.lock_value
 
     def close(self):
@@ -171,6 +172,8 @@ def test_worker_serializes_and_registers_verified_output(monkeypatch, tmp_path):
     assert redis_client.lock_value.acquired and redis_client.lock_value.released
     assert redis_client.closed
     assert not (output_dir / ".comfyui").exists()
+    # The lock acquisition loop passes blocking_timeout to acquire() (not lock()).
+    assert all(bt is not None for bt in redis_client.lock_value.acquire_calls)
 
 
 @pytest.mark.parametrize(
