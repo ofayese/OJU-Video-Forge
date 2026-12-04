@@ -2,9 +2,13 @@
 
 **Prepared:** 2026-12-04
 **Status:** For owner review. **Not an approval.** No exception is active.
-**Image basis:** `ovf-narration:remed`, digest `sha256:9a5e2c612541d8f059c08d587691615a900df749bd0841c1cb038a7922543e48`, OCI revision `15cc2b7`
+**Image basis:** `ovf-narration:remed`,
+digest `sha256:9a5e2c612541d8f059c08d587691615a900df749bd0841c1cb038a7922543e48`,
+OCI revision `15cc2b7`
 **Scanner:** Trivy 0.76.2, `--severity HIGH,CRITICAL`, DB re-downloaded 2026-12-02
-**Evidence:** `docs/reviews/evidence/2026-12-02-remediation/` (inventory.txt, tracker2.out, suite-fix.out, archive-check.out, controls-probe.out, remed.trivy.json)
+**Evidence:** `docs/reviews/evidence/2026-12-02-remediation/`
+  (inventory.txt, tracker2.out, suite-fix.out,
+   archive-check.out, controls-probe.out, remed.trivy.json)
 **Register:** `docs/reviews/owner-decision-register-56-findings-2026-12-02.md`
 
 ---
@@ -309,7 +313,8 @@ python scripts/author_exception_record.py revoke \
 
 ### Reassessment (never auto-renews)
 
-`scripts/reassess_security_exceptions.py` runs weekly via `.github/workflows/security-exception-review.yml`. It:
+`scripts/reassess_security_exceptions.py` runs weekly via
+`.github/workflows/security-exception-review.yml`. It:
 
 - Never approves, renews, extends, or weakens anything
 - Flags when an active exception is expired or upstream-fixed
@@ -343,10 +348,11 @@ block (no `active:`), so it cannot authorize anything.
 | #88 | Product workflow | `main` | OPEN | — | Not a security gate; PR #80 is the security blocker |
 
 PR #80's security CI run `47117751406` shows all steps green except the narration
-HIGH/CRITICAL gate at 56 unapproved findings — correct fail-closed behavior. The gate
-is a deployment/exception decision, not a merge gate. Withholding approval keeps the
-gate red and blocks production deployment; it does **not** block merging PR #80 as an
-integration candidate.
+HIGH/CRITICAL gate at 56 unapproved findings — correct
+fail-closed behavior. The gate is a deployment/exception
+decision, not a merge gate. Withholding approval keeps the
+gate red and blocks production deployment; it does **not**
+block merging PR #80 as an integration candidate.
 
 ---
 
@@ -384,7 +390,8 @@ The owner must decide, per finding group:
 **Release sequence (preserves protected-branch and security policies):**
 
 1. Owner reviews this package and `owner-decision-register-56-findings-2026-12-02.md`
-2. Owner decides per finding group (approve exception / defer / require mitigation / reject)
+2. Owner decides per finding group (approve exception /
+   defer / require mitigation / reject)
 3. Owner stores `EXCEPTION_SIGNING_KEY` as environment secret
 4. Owner drafts, reviews, and signs exception record(s) via `scripts/author_exception_record.py`
 5. Owner commits only the signed `active:` block to `docs/reviews/security-exceptions.yaml`
@@ -392,17 +399,21 @@ The owner must decide, per finding group:
 7. Production deployment unblocked for narration image
 8. Weekly reassessment via `security-exception-review.yml` (never auto-renews)
 
-**The intended outcome is a defensible, finding-specific owner decision — not simply a green CI check.**
+**The intended outcome is a defensible, finding-specific
+owner decision — not simply a green CI check.**
 
 ---
 
 ## Evidence References
 
-- `docs/reviews/evidence/2026-12-02-remediation/inventory.txt` — 56 CVE/package/version triples
-- `docs/reviews/evidence/2026-12-02-remediation/tracker2.out` — Debian tracker join (56/56, all open/fixed=None)
+- `docs/reviews/evidence/2026-12-02-remediation/inventory.txt`
+  56 CVE/package/version triples
+- `docs/reviews/evidence/2026-12-02-remediation/tracker2.out`
+  Debian tracker join (56/56, all open/fixed=None)
 - `docs/reviews/evidence/2026-12-02-remediation/suite-fix.out` — Fix
   availability by suite (trixie all open; fixes in forky/sid for most)
-- `docs/reviews/evidence/2026-12-02-remediation/archive-check.out` — All packages at archive candidate; no upgrade available
+- `docs/reviews/evidence/2026-12-02-remediation/archive-check.out`
+  All packages at archive candidate; no upgrade available
 - `docs/reviews/evidence/2026-12-02-remediation/controls-probe.out` —
   Compensating controls verified (uid 10001, CapEff=0, read-only rootfs,
   network blocked)
@@ -414,11 +425,16 @@ The owner must decide, per finding group:
   correction (linked by cp/mv/tar/sed/install)
 - `docs/reviews/evidence/2026-12-02-closure/runtime-probe.out` — Runtime
   verification (ffmpeg 7.1.5, OpenSSL 3.5.9, Kokoro OK)
-- `docs/reviews/owner-decision-register-56-findings-2026-12-02.md` — Per-row owner decision register
-- `docs/reviews/security-exceptions.yaml` — Template manifest (proposed only; no active block)
-- `scripts/exception_authorization.py` — HMAC-SHA256 signing/verification (SIGNED_FIELDS, lifecycle_digest)
+- `docs/reviews/owner-decision-register-56-findings-2026-12-02.md`
+  Per-row owner decision register
+- `docs/reviews/security-exceptions.yaml`
+  Template manifest (proposed only; no active block)
+- `scripts/exception_authorization.py`
+  HMAC-SHA256 signing/verification (SIGNED_FIELDS, lifecycle_digest)
 - `scripts/validate_security_exceptions.py` — Fail-closed gate (43 tests pass)
 - `scripts/reassess_security_exceptions.py` — Weekly reassessment (never auto-renews)
 - `tests/test_exception_authorization.py` — 36 authorization tests (all pass)
-- `.github/workflows/ci-security.yml` — CI security pipeline (narration gate at line 328)
-- `.github/workflows/security-exception-review.yml` — Weekly exception review (never auto-renews)
+- `.github/workflows/ci-security.yml`
+  CI security pipeline (narration gate at line 328)
+- `.github/workflows/security-exception-review.yml`
+  Weekly exception review (never auto-renews)
