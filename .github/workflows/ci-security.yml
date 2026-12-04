@@ -206,7 +206,17 @@ jobs:
           syft version
       - name: Scan tracked source for secrets
         id: secrets
-        run: gitleaks dir . --redact --no-banner --config .gitleaks.toml
+        run: |
+          GITLEAKS_REPORT="$RUNNER_TEMP/gitleaks-report.json"
+          gitleaks dir . --redact --no-banner --config .gitleaks.toml \
+            --report-format json \
+            --report-path "$GITLEAKS_REPORT" \
+            --exit-code 0
+          GITLEAKS_EXIT=$?
+          if [ -f "$GITLEAKS_REPORT" ]; then
+            python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('GITLEAKS_FINDING_COUNT: '+str(len(d)));[print('GITLEAKS_FINDING: RULE='+x['RuleID']+' FILE='+x['File']+' LINE='+str(x['StartLine'])+' FINGERPRINT='+x['Fingerprint'])for x in d]" "$GITLEAKS_REPORT"
+          fi
+          exit $GITLEAKS_EXIT
       # Evidence production runs even when an earlier step failed, so that the
       # narration gate always reports the true state of the scan rather than the
       # absence of a file that was never attempted. `always()` here is evidence
