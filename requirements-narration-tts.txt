@@ -23,7 +23,7 @@ kokoro==0.9.4
 misaki[en]==0.9.4
 soundfile==0.14.0
 torch==2.15.0+cpu
-numpy==1.26.4
+numpy==2.4.6
 # NOT a PyPI distribution: spaCy language pipelines are installed from a pinned
 # release wheel. misaki runs spacy.cli.download("en_core_web_sm") at import time
 # when the package is absent, which cannot work in a read-only, offline container,
