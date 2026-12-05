@@ -206,7 +206,17 @@ jobs:
           syft version
       - name: Scan tracked source for secrets
         id: secrets
-        run: gitleaks dir . --redact --no-banner --config .gitleaks.toml
+        run: |
+          GITLEAKS_REPORT="$RUNNER_TEMP/gitleaks-report.json"
+          gitleaks dir . --redact --no-banner --config .gitleaks.toml \
+            --report-format json \
+            --report-path "$GITLEAKS_REPORT" \
+            --exit-code 0
+          GITLEAKS_EXIT=$?
+          if [ -f "$GITLEAKS_REPORT" ]; then
+            python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('GITLEAKS_FINDING_COUNT: '+str(len(d)));[print('GITLEAKS_FINDING: RULE='+x['RuleID']+' FILE='+x['File']+' LINE='+str(x['StartLine'])+' FINGERPRINT='+x['Fingerprint'])for x in d]" "$GITLEAKS_REPORT"
+          fi
+          exit $GITLEAKS_EXIT
       # Evidence production runs even when an earlier step failed, so that the
       # narration gate always reports the true state of the scan rather than the
       # absence of a file that was never attempted. `always()` here is evidence
@@ -369,8 +379,8 @@ jobs:
           # available to pull_request workflows from forks. It is materialised
           # only when present; its absence fails the gate closed (a fork or an
           # unapproved branch cannot produce a valid exception).
-          if [ -n "${{ secrets.EXCEPTION_SIGNING_KEY }}" ]; then
-            printf '%s' "${{ secrets.EXCEPTION_SIGNING_KEY }}" > "$RUNNER_TEMP/exception.key"
+          if [ -n "$EXCEPTION_SIGNING_KEY" ]; then
+            printf '%s' "$EXCEPTION_SIGNING_KEY" > "$RUNNER_TEMP/exception.key"
           fi
           signing_args=()
           if [ -f "$RUNNER_TEMP/exception.key" ]; then
@@ -383,6 +393,8 @@ jobs:
             --layers "$RUNNER_TEMP/narration-layers.json" \
             --controls "$RUNNER_TEMP/narration-controls.json" \
             "${signing_args[@]}"
+        env:
+          EXCEPTION_SIGNING_KEY: ${{ secrets.EXCEPTION_SIGNING_KEY }}
       - name: Scan Docling image for vulnerabilities
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-
