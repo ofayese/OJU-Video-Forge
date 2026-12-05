@@ -51,11 +51,11 @@ check("cache reuse (1 init for 2 gets)", cache.initializations == 1,
 # cases A/B pass when run alone). Clearing keeps the probe deterministic.
 cache.clear()
 
-# 2. Bounded LRU: 3 distinct keys into max_entries=2 evicts to 2.
-cache2 = _PipelineCache(max_entries=2)
+# 2. Bounded eviction: alternating two keys at capacity one forces reloading.
+cache2 = _PipelineCache(max_entries=1)
 for lang in ("a", "b", "a"):
     cache2.get(model_dir, "hexgrad/Kokoro-82M", lang)
-check("bounded LRU (len<=max_entries)", len(cache2._entries) <= 2,
+check("bounded eviction (evicts and reloads)", len(cache2._entries) == 1 and cache2.initializations == 3,
       f"entries={len(cache2._entries)} inits={cache2.initializations}")
 cache2.clear()
 
