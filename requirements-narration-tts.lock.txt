@@ -1655,8 +1655,9 @@ spacy==3.8.18 \
     --hash=sha256:f81338f47e6cb03c96713dcdc815de0fcc5b8b8fb65e1e2bb8b874a7ad71a257 \
     --hash=sha256:feba1ee7f17019724f521353c2b98e4c506b368eaf5ef26709904ebb9cdf306e
     # via misaki
-spacy-curated-transformers==0.3.1 \
-    --hash=sha256:503559b6a1d6e44ec2c978e18ed871ce5c3d56871dc9216c0e1523428204e610
+spacy-curated-transformers==2.1.2 \
+    --hash=sha256:b39ad476a8cb23cc6c566b55b14808f34593c8b7849b26cc4718b71e106e9941 \
+    --hash=sha256:d4d526d6554d2aa404118911295f154798387b8ef8a932338586535b70f13519
     # via misaki
 spacy-legacy==3.0.12 \
     --hash=sha256:476e3bd0d05f8c339ed60f40986c07387c0a71479245d6d0f4298dbd52cda55f
