@@ -10,6 +10,7 @@ for exe in /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/bin/espeak-ng /usr/
   if ldd "$exe" 2>/dev/null | grep -q libacl; then echo "   $exe LINKS libacl"; fi
 done
 echo "== shared libs that link libacl =="
+command -v readelf >/dev/null 2>&1 || { echo "FAIL: readelf is required to inspect shared-library dependencies" >&2; exit 1; }
 for so in $(find /usr/lib /usr/local/lib -name '*.so*' 2>/dev/null); do
   if readelf -d "$so" 2>/dev/null | grep -q 'libacl'; then echo "   $so"; fi
 done | head -10

@@ -31,8 +31,8 @@ paths = [
   '''(?i)(^|/)docs/reviews/evidence/2026-12-02-remediation/remed\.trivy\.json$''',
   '''(?i)(^|/)trivy_minimal_ffmpeg\.json$''',
 ]
-regexTarget = "match"
-regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
+regexTarget = "secret"
+regexes = ['''7169605F62C751356D054A26A821E680E5FA6305''']
 
 # Deployment evidence records immutable image identities. Those values are
 # SHA-256 content hashes, not credentials, but the generic-api-key rule matches
