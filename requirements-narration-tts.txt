@@ -17,8 +17,8 @@
 # `espeak-ng` is already in the worker image and is REQUIRED: misaki's English G2P
 # falls back to it for out-of-dictionary words.
 #
-# numpy is capped below 2 so a single numpy (the 1.26 series from
-# requirements.lock.txt) serves the whole image.
+# numpy 2.x is used here (torch 2.15+ requires it); the single numpy pin
+# serves the whole image.
 kokoro==0.9.4
 misaki[en]==0.9.4
 soundfile==0.14.0
