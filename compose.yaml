@@ -170,6 +170,15 @@ services:
 
   dispatcher:
     <<: *common
+    # The dispatcher runs the api image but does NOT need the image's gosu
+    # privilege-drop entrypoint: it is a pure DB+Redis consumer and never touches
+    # the artifact or telemetry volumes. Running it directly as the non-root
+    # 'forge' user (uid 10001) avoids the entrypoint's setuid drop, which fails
+    # under ``cap_drop: [ALL]`` ("operation not permitted") and restart-loops the
+    # dispatcher so no outbox row is ever delivered. No capability is added, so
+    # the "only the api adds capabilities" control still holds.
+    user: "10001:10001"
+    entrypoint: []
     build: {context: ., dockerfile: services/api/Dockerfile, target: runtime}
     command: ["python", "-m", "app.dispatcher"]
     cpus: 0.5

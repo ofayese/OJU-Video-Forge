@@ -1,0 +1,6 @@
+Backup/restore rehearsal (disposable), integration Postgres 17.7
+dump_bytes=68797 (pg_dump -Fc)
+restore target: forge_restore (created, restored, dropped; 'forge' untouched)
+users 19/19, projects 14/14, jobs 12/12, workflow_artifacts 8/8 — all match
+cleanup_ok
+Date: 2026-12-03

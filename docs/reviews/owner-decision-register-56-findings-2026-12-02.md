@@ -95,7 +95,7 @@ client-only worker. `REACHABILITY_UNDETERMINED` for exploitability.
 > breakdown for the final candidate (`1cd1157`, run `46982470606`) is in
 > `docs/reviews/residual-vulnerability-register-2026-12-02.md`.
 
-## Group C — expat (4 rows)
+## Group C — expat (5 rows)
 
 | #   | CVE             | Package   | Installed       | Cat                       | Owner                   |
 | --- | --------------- | --------- | --------------- | ------------------------- | ----------------------- |
@@ -312,5 +312,5 @@ decision); `Proposed expiry` is 30 days from owner approval unless overridden;
 - **APPROVE_TIME_LIMITED_EXCEPTION** (32 findings): Groups A, E, G, I — packages not on the worker render path; several are Debian `<no-dsa> Minor`. Acceptance is low-risk under current hardening. One grouped record per group, each retaining every triple.
 - **DEFER_PENDING_EVIDENCE** (14 findings): Groups B, C, D — openssl/expat/sqlite. Exploit paths are config-/call-site-dependent; treat as reachable until a reachability trace proves otherwise. Prefer remediation; no supported fix exists today.
 - **REQUIRE_ADDITIONAL_MITIGATION** (2 findings): Groups F, H — libsndfile (write-only WAV), libacl1 (coreutils/tar/sed). Mitigation must be confirmed before acceptance; move to Option 1 once confirmed.
-- **perl-base (row 48)**: REMEDIATED (removed). No exception needed; closed.
+- **perl-base (row 57)**: REMEDIATED (removed). No exception needed; closed.
 - No row has `FIX_AVAILABLE`, so `REQUIRE_REMEDIATION` (Option 4) never triggers via the gate; `REJECT_RISK` (Option 5) remains available to the owner.

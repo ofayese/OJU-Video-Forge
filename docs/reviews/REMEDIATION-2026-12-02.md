@@ -42,7 +42,7 @@ show that claim is **not reproducible**:
 
 - 5 of the 6 (login stack + ncurses-bin) are genuinely removable.
 - The util-linux group is NOT removable: its CVEs (CVE-2026-76642,
-  CVE-2026-78408/78409/78410, 24 findings) persist because libmount1/libblkid1/
+  CVE-2026-78408/78409/78410, 32 findings) persist because libmount1/libblkid1/
   libuuid1 (same source package `util-linux`) must remain installed for
   `libglib2.0-0t64` → ffmpeg.
 
