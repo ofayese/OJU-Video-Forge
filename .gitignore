@@ -61,6 +61,12 @@ config/workflows/*-api.json
 # Local security-investigation scratch: scanner dumps, image tarballs, probe scripts.
 # Findings are preserved under docs/reviews/; the raw host material stays local.
 .tmp-sec/
+# Closure-pass scratch and downloaded artefacts (same rule, new prefix). Keeping
+# these untracked also keeps gitleaks from scanning throwaway probe trees that
+# intentionally contain fake secrets.
+.tmp-runlogs/
+.tmp-prov/
+.tmp-adversarial/
 
 # Test-stub artifacts written to the repo root by the delivery tests.
 /delivered-video.mp4

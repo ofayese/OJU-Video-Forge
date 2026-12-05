@@ -71,25 +71,153 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.26.8"
-          cache: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install pinned scanners
+      # The gate imports PyYAML to parse the exception manifest. Without it the
+      # script exits 2 ("PyYAML is required"), which looks like a gate failure
+      # but is a missing dependency - the same class of misleading signal as the
+      # original missing-evidence error. Pinned and hashed so the gate runs for
+      # real and on a known version.
+      - name: Install narration gate dependencies
         run: |
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1
-          go install github.com/anchore/syft/cmd/syft@v1.57.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          python -m pip install --disable-pip-version-check \
+            --require-hashes -r requirements-gate.lock.txt
+      # Scanners are installed from pinned upstream release archives, verified
+      # against checksums committed in this repository. The checksums were
+      # obtained from the signed release notes for each tag and are reviewed in
+      # docs/operations/CI-INSTALLER-HARDENING-PROPOSAL.md. Source compilation
+      # via `go install` was removed: it recompiled on every run, added minutes
+      # of build time, and resolved transitive Go modules at build time with no
+      # lock or verification step. There is no tool cache here - each run
+      # downloads, verifies, and discards the archive, so a stale or tampered
+      # cached binary can never be used.
+      #
+      # Provenance, in preference order, as far as each publisher supports it:
+      #   * syft 1.57.0 publishes an immutable release, a Sigstore-signed
+      #     checksum file, and a GitHub build-provenance attestation (SLSA
+      #     release/v0.2) that lists every asset digest. Verified here, so the
+      #     chain is publisher identity -> attested digest -> committed digest.
+      #   * gitleaks 8.30.1 publishes no signature and no attestation, and the
+      #     release API reports `immutable=false`. Its identity is bound by the
+      #     GitHub-recorded asset digest reported by the release API, compared
+      #     against the committed SHA-256 literal - the only anchor the publisher
+      #     offers. That residual authenticity gap is an explicit owner decision.
+      - name: Install pinned, checksum-verified scanners
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          case "$(uname -m)" in
+            x86_64)
+              GITLEAKS_ARCH=linux_x64
+              GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+              SYFT_ARCH=linux_amd64
+              SYFT_SHA256=9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704
+              ;;
+            aarch64)
+              GITLEAKS_ARCH=linux_arm64
+              GITLEAKS_SHA256=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+              SYFT_ARCH=linux_arm64
+              SYFT_SHA256=410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb
+              ;;
+            *) echo "unsupported runner architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+          GITLEAKS_VERSION=8.30.1
+          GITLEAKS_ASSET="gitleaks_${GITLEAKS_VERSION}_${GITLEAKS_ARCH}.tar.gz"
+          SYFT_VERSION=1.57.0
+          SYFT_ASSET="syft_${SYFT_VERSION}_${SYFT_ARCH}.tar.gz"
+
+          # Read the digest GitHub recorded for an uploaded asset. Fails closed
+          # when the release, the asset, or its digest cannot be resolved.
+          recorded_digest() {
+            digest=$(gh api "repos/$1/releases/tags/$2" \
+              --jq ".assets[] | select(.name == \"$3\") | .digest")
+            if [ -z "$digest" ] || [ "$digest" = "null" ]; then
+              echo "FAIL: no recorded digest for $1 $2 asset $3" >&2
+              exit 1
+            fi
+            printf '%s\n' "$digest"
+          }
+
+          # gitleaks: recorded digest must equal the committed literal.
+          if [ "sha256:${GITLEAKS_SHA256}" != "$(recorded_digest gitleaks/gitleaks "v${GITLEAKS_VERSION}" "$GITLEAKS_ASSET")" ]; then
+            echo "FAIL: committed gitleaks digest does not match the recorded release asset digest" >&2
+            exit 1
+          fi
+          curl -fsSL -o "$TMP/$GITLEAKS_ASSET" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${GITLEAKS_ASSET}"
+          echo "${GITLEAKS_SHA256}  $TMP/$GITLEAKS_ASSET" | sha256sum -c -
+
+          # syft: immutable release, recorded digest, and a GitHub attestation
+          # whose signed payload names the committed digest.
+          if [ "$(gh api repos/anchore/syft/releases/tags/v${SYFT_VERSION} --jq '.immutable')" != "true" ]; then
+            echo "FAIL: syft release v${SYFT_VERSION} is not immutable; refusing a mutable asset" >&2
+            exit 1
+          fi
+          if [ "sha256:${SYFT_SHA256}" != "$(recorded_digest anchore/syft "v${SYFT_VERSION}" "$SYFT_ASSET")" ]; then
+            echo "FAIL: committed syft digest does not match the recorded release asset digest" >&2
+            exit 1
+          fi
+          curl -fsSL -o "$TMP/$SYFT_ASSET" \
+            "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/${SYFT_ASSET}"
+          # Build-provenance attestation. The signing identity is GitHub's
+          # attestation service (issuer "GitHub, Inc.", subject CN=Attester), not
+          # an anchore workflow, so `gh attestation verify --repo anchore/syft`
+          # cannot pass and is deliberately not used. What IS checkable, and
+          # fails closed, is that GitHub holds an attestation for this exact
+          # sha256 whose signed DSSE subject is that same digest.
+          gh api "repos/anchore/syft/attestations/sha256:${SYFT_SHA256}" \
+            > "$TMP/syft-attestations.json"
+          python - "$TMP/syft-attestations.json" "$SYFT_SHA256" <<'PY'
+          import base64
+          import json
+          import sys
+
+          path, expected = sys.argv[1], sys.argv[2]
+          with open(path, encoding="utf-8") as handle:
+              data = json.load(handle)
+          subjects = set()
+          for attestation in data.get("attestations") or []:
+              envelope = ((attestation.get("bundle") or {}).get("dsseEnvelope") or {})
+              payload = envelope.get("payload")
+              if not payload:
+                  continue
+              statement = json.loads(base64.b64decode(payload))
+              for subject in statement.get("subject") or []:
+                  digest = (subject.get("digest") or {}).get("sha256")
+                  if digest:
+                      subjects.add(digest)
+          if expected not in subjects:
+              print("FAIL: no GitHub attestation subject matches the committed "
+                    "syft digest", file=sys.stderr)
+              sys.exit(1)
+          print(f"PASS: GitHub attestation covers syft sha256:{expected}")
+          PY
+          echo "${SYFT_SHA256}  $TMP/$SYFT_ASSET" | sha256sum -c -
+
+          tar -xzf "$TMP/$GITLEAKS_ASSET" -C "$TMP" gitleaks
+          tar -xzf "$TMP/$SYFT_ASSET" -C "$TMP" syft
+          install -m 0755 "$TMP/gitleaks" /usr/local/bin/gitleaks
+          install -m 0755 "$TMP/syft" /usr/local/bin/syft
+          gitleaks version
+          syft version
       - name: Scan tracked source for secrets
-        run: gitleaks dir . --redact --no-banner
+        id: secrets
+        run: gitleaks dir . --redact --no-banner --config .gitleaks.toml
+      # Evidence production runs even when an earlier step failed, so that the
+      # narration gate always reports the true state of the scan rather than the
+      # absence of a file that was never attempted. `always()` here is evidence
+      # collection, not a bypass: the gate below is what decides pass/fail.
       - name: Generate CycloneDX dependency and license inventory
         id: sbom
+        if: ${{ always() }}
         run: syft dir:. --output cyclonedx-json=sbom.cdx.json
       - name: Build API and worker images for vulnerability assessment
         id: build-images
+        if: ${{ success() }}
         run: |
           docker build --pull --tag ovf-api:ci --file services/api/Dockerfile .
           docker build --pull --tag ovf-worker:ci --file services/worker/Dockerfile .
@@ -162,17 +290,27 @@ jobs:
           revision = (((meta.get("ImageConfig") or {}).get("config") or {})
                       .get("Labels") or {}).get("org.opencontainers.image.revision")
           expected = os.environ["EXPECTED_REVISION"]
+          # Trivy emits ImageConfig.rootfs.diff_ids (lowercase, OCI spelling);
+          # some versions also expose RootFS.Layers. Accept either, because the
+          # gate needs a non-empty layer set to bind image content.
+          image_config = meta.get("ImageConfig") or {}
+          layers = ((image_config.get("rootfs") or {}).get("diff_ids")
+                    or (image_config.get("RootFS") or {}).get("Layers")
+                    or [])
           print(f"scanned ImageID : {meta.get('ImageID')}")
           print(f"OCI revision    : {revision!r}")
           print(f"expected        : {expected!r}")
-          print(f"layers          : {len(((meta.get('ImageConfig') or {}).get('RootFS') or {}).get('Layers') or [])}")
+          print(f"layers          : {len(layers)}")
           if revision != expected:
               print("FAIL: the scanned image does not carry the expected OCI "
                     "revision; it is not the image built from this commit.", file=sys.stderr)
               sys.exit(1)
+          if not layers:
+              print("FAIL: the scan carries no layer digests, so the image "
+                    "content cannot be bound. Refusing to emit empty evidence.",
+                    file=sys.stderr)
+              sys.exit(1)
           # Persist the content identity the gate will bind to.
-          layers = (((meta.get("ImageConfig") or {}).get("RootFS") or {})
-                    .get("Layers") or [])
           with open(os.path.join(os.environ["RUNNER_TEMP"], "narration-layers.json"),
                     "w", encoding="utf-8") as handle:
               json.dump(layers, handle)
@@ -189,24 +327,62 @@ jobs:
       # The enforceable blocking gate for the narration image.
       - name: Enforce narration HIGH/CRITICAL policy
         id: narration-gate
-        if: ${{ always() && steps.build-images.outcome == 'success' }}
+        if: ${{ always() }}
         run: |
-          # Fail closed if the evidence this gate depends on is absent. A skipped
-          # scan must never look like a passing gate.
+          # Fail closed if the evidence this gate depends on is absent. The
+          # message names the upstream steps that actually failed, so a break
+          # in image building or secret scanning is not misreported as a
+          # missing-security-evidence defect.
+          missing=0
           for required in "$RUNNER_TEMP/ovf-narration.trivy.json" \
                           "$RUNNER_TEMP/narration-layers.json" \
                           "$RUNNER_TEMP/narration-controls.json"; do
             if [ ! -s "$required" ]; then
               echo "FAIL: required security evidence missing: $required" >&2
-              exit 1
+              missing=1
             fi
           done
+          if [ "$missing" -ne 0 ]; then
+            {
+              echo ""
+              echo "Upstream step outcomes (the vulnerability gate did not run):"
+              echo "  secret-scan  : ${{ steps.secrets.outcome }}"
+              echo "  sbom         : ${{ steps.sbom.outcome }}"
+              echo "  build-images : ${{ steps.build-images.outcome }}"
+              echo "  scan         : ${{ steps.scan-narration.outcome }}"
+              echo "  identity     : ${{ steps.identity.outcome }}"
+              echo "  controls     : ${{ steps.controls.outcome }}"
+              echo ""
+              echo "Fix the failing step above. The gate is refusing to pass on"
+              echo "absent evidence, which is its designed behaviour."
+            } >&2
+            exit 1
+          fi
+          # Non-empty is not enough: a truncated or half-written report would
+          # otherwise be parsed as a clean scan.
+          if ! python -c "import json,sys; json.load(open(sys.argv[1]))" \
+               "$RUNNER_TEMP/ovf-narration.trivy.json"; then
+            echo "FAIL: narration scan report is not parseable JSON" >&2
+            exit 1
+          fi
+          # The owner signing key is repository/environment-scoped and is NOT
+          # available to pull_request workflows from forks. It is materialised
+          # only when present; its absence fails the gate closed (a fork or an
+          # unapproved branch cannot produce a valid exception).
+          if [ -n "${{ secrets.EXCEPTION_SIGNING_KEY }}" ]; then
+            printf '%s' "${{ secrets.EXCEPTION_SIGNING_KEY }}" > "$RUNNER_TEMP/exception.key"
+          fi
+          signing_args=()
+          if [ -f "$RUNNER_TEMP/exception.key" ]; then
+            signing_args=(--signing-key-file "$RUNNER_TEMP/exception.key")
+          fi
           python scripts/validate_security_exceptions.py \
             --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
             --exceptions docs/reviews/security-exceptions.yaml \
             --oci-revision "$GITHUB_SHA" \
             --layers "$RUNNER_TEMP/narration-layers.json" \
-            --controls "$RUNNER_TEMP/narration-controls.json"
+            --controls "$RUNNER_TEMP/narration-controls.json" \
+            "${signing_args[@]}"
       - name: Scan Docling image for vulnerabilities
         if: ${{ always() && steps.build-images.outcome == 'success' }}
         run: >-
@@ -216,6 +392,7 @@ jobs:
           aquasec/trivy:0.76.2
           image --format json --output /reports/ovf-docling.trivy.json
           --exit-code 1 --severity HIGH,CRITICAL ovf-docling:ci
+      # The evidence must survive the job even when a later step fails.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.sbom.outcome == 'success' }}
         with:

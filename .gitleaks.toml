@@ -1,12 +1,70 @@
 [extend]
 useDefault = true
 
+# SCOPING NOTE (gitleaks >= 8.25)
+# A top-level [[allowlists]] block that only matches on `paths` is a GLOBAL path
+# allowlist: every rule is ignored for that path, so the whole file is skipped
+# and `condition`/`regexTarget` never run. That made the harness-file allowlist
+# behave like "ignore everything in tests/test_acceptance_harness.py", which
+# hid any real secret placed in that file. Every block below therefore sets
+# `targetRules`, so only the named rules are suppressed and the file is still
+# scanned for everything else. Regression: tests/test_gitleaks_allowlist.py.
+
+# The public Debian GPG key fingerprint embedded in archived Trivy image reports
+# is not a credential. Scoped to the rule that misfires on it, and to those files.
+# Every tracked Trivy JSON in the repository carries the same build-time metadata
+# (`GPG_KEY=<public fingerprint>`), so the path set names each real location
+# instead of a directory-wide wildcard. A NEW Trivy report outside these paths is
+# still reported until this list is extended deliberately.
 [[allowlists]]
 description = "Allow the public Debian GPG key fingerprint embedded in archived Trivy image reports."
+targetRules = ["generic-api-key"]
+condition = "AND"
 paths = [
-  '''(^|/)docs/reviews/evidence/2026-11-09-narration-security/trivy_(results|worker_results)\.json$''',
-  '''(^|/)docs/reviews/evidence/2026-11-10-narration-remediation/trivy_(candidate2_strict|candidate1_strict|baseline|candidate2_backport_strict)\.json$''',
-  '''(^|/)trivy_minimal_ffmpeg\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-09-narration-security/trivy_(results|worker_results)\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-10-narration-remediation/trivy_(candidate2_strict|candidate1_strict|baseline|candidate2_backport_strict)\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-11-12-narration-accepted-risk/ovf-(narration|docling)\.trivy\.json$''',
+  '''(?i)(^|/)trivy-artifacts/container-security-evidence/_temp/ovf-(api|worker|narration|docling)\.trivy\.json$''',
+  '''(?i)(^|/)trivy_render_worker_(latest|reconciliation)\.json$''',
+  '''(?i)(^|/)scan_artifacts/[A-Za-z0-9._-]+\.trivy\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-12-02-closure/(closure|closure2-minimized)\.trivy\.json$''',
+  '''(?i)(^|/)docs/reviews/evidence/2026-12-02-remediation/remed\.trivy\.json$''',
+  '''(?i)(^|/)trivy_minimal_ffmpeg\.json$''',
 ]
 regexTarget = "match"
 regexes = ['''(?i)GPG_KEY=[0-9a-f]{40}''']
+
+# Deployment evidence records immutable image identities. Those values are
+# SHA-256 content hashes, not credentials, but the generic-api-key rule matches
+# any long hex run introduced by a key-like name (api_image, api_container_after,
+# worker_image). Exempted ONLY for that rule and ONLY when the detected secret is
+# itself a full SHA-256 digest, so an arbitrary high-entropy string elsewhere in
+# the same file is still reported.
+[[allowlists]]
+description = "Allow bare SHA-256 digests recorded as deployment image identities."
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^(sha256:)?[0-9a-fA-F]{64}$''']
+
+# The acceptance harness sets a deliberately weak, class-scoped password to prove
+# that weak secrets are rejected. It is a literal placeholder, not a credential.
+# Scoped to generic-api-key AND to that path AND to that exact secret value, so a
+# real token in the same file is still reported.
+[[allowlists]]
+description = "Allow the intentional weak-password fixture in the acceptance harness."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(?i)(^|.*/)tests/test_acceptance_harness\.py$''']
+regexTarget = "secret"
+regexes = ['''^pw-secret-12345$''']
+
+# tests/test_gitleaks_allowlist.py is the regression test for THIS file. It has to
+# contain literal, fake secrets (a GitHub-PAT-shaped string and an RSA PRIVATE KEY
+# header) to prove they are still detected. These are inert test fixtures, not
+# credentials. Scoped to the two rules that match the fixtures, so any other rule
+# still fires there. The test also asserts these same values are detected when the
+# config under test is a probe copy, so the fixture cannot hide a real pattern.
+[[allowlists]]
+description = "Allow the deliberate fake-secret fixtures inside the allowlist regression test."
+targetRules = ["github-pat", "private-key"]
+paths = ['''(?i)(^|.*/)tests/test_gitleaks_allowlist\.py$''']

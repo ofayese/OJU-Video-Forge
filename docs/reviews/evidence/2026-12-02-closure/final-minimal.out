@@ -1,0 +1,36 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages were automatically installed and are no longer required:
+  libbsd0 libsemanage-common libsemanage2 libsepol2
+Use 'apt autoremove' to remove them.
+The following packages will be REMOVED:
+  perl-base*
+WARNING: The following essential packages will be removed.
+This should NOT be done unless you know exactly what you are doing!
+  perl-base
+0 upgraded, 0 newly installed, 1 to remove and 0 not upgraded.
+docker : E: Essential packages were removed and -y was used without --allow-remove-essential.
+At line:1 char:107
++ ... ing]::UTF8; docker run --rm --user 0:0 -v "C:\Users\akoso\oju-models\ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (E: Essential pa...move-essential.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+dpkg: warning: overriding problem because --force enabled:
+dpkg: warning: this is an essential package; it should not be removed
+(Reading database ... 6631 files and directories currently installed.)
+Removing perl-base (5.40.1-6+deb13u1) ...
+removal done
+no perl rows
+=== functional ===
+ffmpeg version 7.1.5 Copyright (c) 2000-2026 the FFmpeg developers
+espeak_ok 76832
+imports ok OpenSSL 3.5.9 29 Sep 2026
+x264_ok
+=== kokoro as uid 10001 ===
+provider status: ('ready', '')
+SYNTHESIS OK 4.26s bytes=288934 duration=6.550s rate=22050 fmt=wav
+pipeline initializations=1
+SECOND SYNTHESIS 1.12s initializations=1 bytes=132378
+CACHE REUSE OK

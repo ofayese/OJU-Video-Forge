@@ -1,0 +1,11 @@
+{
+  "narration_bytes": 290036,
+  "narration_duration": 6.575011,
+  "narration_sample_rate": 22050,
+  "output_duration": 7.083333,
+  "has_video": true,
+  "has_audio": true,
+  "video_codec": "h264",
+  "audio_codec": "aac",
+  "audio_sample_rate": "22050"
+}

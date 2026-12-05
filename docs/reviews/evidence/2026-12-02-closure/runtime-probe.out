@@ -1,0 +1,13 @@
+uid=10001
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+ffmpeg: ffmpeg version 7.1.5 Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe: ffprobe version 7.1.5 Copyright (c) 2007-2026 the FFmpeg developers
+openssl: OpenSSL 3.5.9 29 Sep 2026
+curses: OK
+soundfile: 0.14.0
+kokoro: OK
+torch: 2.15.0+cpu
+encoded: h264,160,120
+espeak bytes: 71250
+soundfile read: frames=35603 rate=22050

@@ -1,0 +1,55 @@
+{
+  "generated": "2026-12-02",
+  "purpose": "Independent validation of the CI installer trust model (Phase 4).",
+  "question": "Does the pinned-archive installer establish download integrity only, or also publisher authenticity?",
+  "tools": {
+    "gitleaks": {
+      "version": "8.30.1",
+      "asset_x64": "gitleaks_8.30.1_linux_x64.tar.gz",
+      "asset_x64_size": 8230402,
+      "downloaded_size_bytes": 8230402,
+      "downloaded_sha256": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+      "download_and_hash_seconds": 4,
+      "committed_sha256_x64": "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+      "committed_sha256_arm64": "e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080",
+      "published_checksums_match_committed": true,
+      "release_immutable": false,
+      "sigstore_available": false,
+      "publisher_authenticity": "NOT ESTABLISHED - no immutable release, no Sigstore/provenance asset; the only authenticity signal is the checksum list served from the same release page"
+    },
+    "syft": {
+      "version": "1.57.0",
+      "asset_amd64": "syft_1.57.0_linux_amd64.tar.gz",
+      "asset_amd64_size": 31424471,
+      "committed_sha256_amd64": "9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704",
+      "committed_sha256_arm64": "410cbfa0ae0f63246bc0057843760b1de2833cd23919e025e368fd7681308cdb",
+      "downloaded_size_bytes": 31424471,
+      "downloaded_sha256": "9c077a7d43029b3b13e98a8db720661e700c4d58db6352153a06395ae4a2a704",
+      "published_checksums_match_committed": true,
+      "release_immutable": true,
+      "sigstore_available": true,
+      "sigstore_verification": {
+        "tool": "cosign v3.0.2",
+        "bundle": "syft_1.57.0_checksums.txt.sigstore.json",
+        "certificate_identity_regexp": "^https://github\\.com/anchore/syft/",
+        "certificate_oidc_issuer": "https://token.actions.githubusercontent.com",
+        "result": "Verified OK",
+        "signed_checksum_contains_committed_digest": true
+      },
+      "publisher_authenticity": "ESTABLISHED - Sigstore-signed checksum file verifies under GitHub-Actions OIDC identity, and it lists the committed digest"
+    }
+  },
+  "negative_tests": {
+    "checksum_mismatch_fails": true,
+    "missing_asset_fails": "curl -fsSL exits 22 on 404",
+    "unsupported_arch_fails": true,
+    "no_unverified_fallback": true,
+    "no_cache_reuse": "downloads into mktemp -d removed on exit",
+    "evidence": "installer-negative-probe.sh -> ALL NEGATIVE TESTS PASSED"
+  },
+  "verdict": {
+    "download_integrity": "PASS - the committed digest gates extraction for both tools",
+    "publisher_authenticity": "PARTIAL - established for syft only; gitleaks remains checksum-only against a mutable release",
+    "recommended_owner_decision": "OWNER_APPROVAL_REQUIRED - adopt as-is, or add cosign verification for syft and accept the residual gitleaks authenticity gap explicitly"
+  }
+}

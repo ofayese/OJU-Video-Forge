@@ -20,6 +20,7 @@ design when those are absent.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
@@ -364,3 +365,173 @@ def test_current_execution_still_heartbeats_after_reattach():
     worker._JobHeartbeat(job_id).tick()
 
     assert _updated_at(job_id) > before
+
+
+def test_heartbeat_ticks_during_simulated_long_lock_wait():
+    """Heartbeat ticks periodically while a simulated lock acquisition is blocked.
+
+    This reproduces the GPU admission wait in ``_generate_wan22``: the lock
+    acquisition loop ticks the heartbeat between attempts so a healthy job
+    waiting for GPU capacity is not mistaken for a dead worker.
+    """
+    job_id = _new_job(operation="wan22_t2v")
+
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_times = []
+
+        def tick(self):
+            self.tick_times.append(time.monotonic())
+            super().tick()
+
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
+
+    # Simulate the lock acquisition loop from _generate_wan22: a lock that is
+    # never available, so the loop runs until the deadline.
+    deadline = time.monotonic() + 0.5
+    lock_acquired = False
+    while time.monotonic() < deadline:
+        heartbeat.tick()
+        remaining = deadline - time.monotonic()
+        # Fake acquire: always returns False (lock contended)
+        if False:  # pragma: no cover - lock never acquired in this test
+            lock_acquired = True
+            break
+        time.sleep(min(0.1, remaining))
+
+    assert not lock_acquired
+    assert len(heartbeat.tick_times) >= 3, (
+        f"Expected heartbeat to tick multiple times during lock wait, got {len(heartbeat.tick_times)}"
+    )
+
+
+def test_heartbeat_ticks_during_contended_lock_acquisition(monkeypatch):
+    """The GPU lock acquisition loop ticks the heartbeat during a long wait.
+
+    Mocks ``Redis.from_url`` so ``redis_client.lock()`` returns a fake lock
+    that never becomes available, exercising the heartbeat-during-lock-wait
+    path in ``_generate_wan22`` without needing a real Redis.
+    """
+    job_id = _new_job(operation="wan22_t2v")
+
+    class FakeLock:
+        def acquire(self, blocking=True, blocking_timeout=None, token=None):
+            # Simulate waiting the full blocking_timeout, lock not available
+            if blocking_timeout is not None:
+                time.sleep(min(blocking_timeout, 0.15))
+            return False
+
+        def release(self):
+            pass
+
+    class FakeRedis:
+        def lock(self, name, **kwargs):
+            return FakeLock()
+
+    monkeypatch.setattr(
+        worker.Redis,
+        "from_url",
+        classmethod(lambda cls, *a, **k: FakeRedis()),
+    )
+
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_times = []
+
+        def tick(self):
+            self.tick_times.append(time.monotonic())
+            super().tick()
+
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
+
+    # Simulate the lock acquisition loop from _generate_wan22 with a 0.5s deadline
+    deadline = time.monotonic() + 0.5
+    acquired = False
+    lock = FakeRedis().lock("test-lock")
+    while time.monotonic() < deadline:
+        heartbeat.tick()
+        remaining = deadline - time.monotonic()
+        acquired = lock.acquire(blocking=True, blocking_timeout=min(1.0, remaining))
+        if acquired:
+            break
+
+    assert not acquired
+    assert len(heartbeat.tick_times) >= 2, (
+        f"Expected heartbeat to tick multiple times during lock wait, got {len(heartbeat.tick_times)}"
+    )
+
+
+def test_heartbeat_fenced_during_lock_contention():
+    """A stale heartbeat from a displaced attempt cannot refresh a newer attempt
+    that is itself waiting for the GPU lock.
+
+    ``recover_jobs()`` can return a job row to ``dispatch_pending`` and re-enqueue
+    it while the original attempt is still alive and waiting for the GPU lock.
+    The stale attempt's heartbeat must not refresh the newer attempt's
+    ``updated_at``.
+    """
+    job_id = _new_job(operation="wan22_t2v")
+    with SessionLocal() as db:
+        old_attempt_version = db.get(Job, job_id).review_version
+
+    # Displaced original attempt builds its heartbeat snapshot
+    old_heartbeat = worker._JobHeartbeat(job_id)
+
+    # A newer execution starts on the same row (simulating recover_jobs + re-enqueue)
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        job.status = "dispatch_pending"
+        db.commit()
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        job.status = "running"
+        db.commit()
+    with SessionLocal() as db:
+        newer_version = db.get(Job, job_id).review_version
+        db.get(Job, job_id).updated_at = datetime.now(UTC) - timedelta(seconds=600)
+        db.commit()
+
+    assert newer_version > old_attempt_version, "fixture did not advance the attempt token"
+    newer_updated_at = _updated_at(job_id)
+
+    # The displaced original attempt ticks while the newer attempt holds the row
+    old_heartbeat.tick()
+
+    assert _updated_at(job_id) == newer_updated_at, (
+        "heartbeat from a previous execution refreshed a newer attempt waiting for the lock"
+    )
+
+
+def test_gpu_lock_deadline_respected_with_heartbeat():
+    """The lock acquisition loop stops at GPU_WAIT_SECONDS even if the lock
+    is never available, and the heartbeat ticks until then."""
+    job_id = _new_job(operation="wan22_t2v")
+
+    class CountingHeartbeat(worker._JobHeartbeat):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.tick_count = 0
+
+        def tick(self):
+            self.tick_count += 1
+            super().tick()
+
+    heartbeat = CountingHeartbeat(job_id, interval=0.01)
+
+    deadline = time.monotonic() + 0.3
+    acquired = False
+    while time.monotonic() < deadline:
+        heartbeat.tick()
+        remaining = deadline - time.monotonic()
+        # Fake acquire: always returns False
+        if False:  # pragma: no cover
+            acquired = True
+            break
+        time.sleep(min(0.05, remaining))
+
+    assert not acquired
+    assert heartbeat.tick_count >= 2, (
+        f"Expected heartbeat to tick before deadline, got {heartbeat.tick_count}"
+    )

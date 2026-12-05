@@ -1,0 +1,49 @@
+{
+  "generated": "2026-12-02",
+  "context": "PR #75 (fix/kokoro-reliability) state after reconciliation is unnecessary: it was merged into main as fb46b8d via PR #77 (36e850a), and 9bfca43 is an ancestor of origin/main.",
+  "pr75_content_in_main": {
+    "head": "9bfca43",
+    "in_main": true,
+    "merged_via": "PR #77 -> 36e850a",
+    "reliability_tests": "tests/test_kokoro_pipeline_cache.py + tests/test_canary_isolation.py = 38 passed",
+    "protections_present_in_app/speech_providers.py": {
+      "cache_reuse": "_PipelineCache.get returns the cached pipeline; initializations counted",
+      "bounded_lru": "OrderedDict with max_entries=2, move_to_end + popitem(last=False)",
+      "concurrent_init": "per-key threading.Lock via _lock_for + _guard; double-checked cache read",
+      "failure_not_cached": "exceptions propagate and no broken object is stored",
+      "segmentation": "kokoro_split_text + KOKORO_SPLIT_PATTERN passed to pipeline()",
+      "cancellation": "check() hook runs between generator steps",
+      "canary_gating": "app/canary_worker.py refuses non-canary environments (test_canary_isolation)"
+    }
+  },
+  "regression_risk_addressed": {
+    "problem": "PR #75's narration Dockerfile dropped requirements-narration-tts.lock.txt and TTS_KOKORO_MODEL_DIR; the lazy import in speech_providers hides this at runtime",
+    "fix": "main already carries Kokoro in both services/narration/Dockerfile and Dockerfile.ffmpeg-hardened",
+    "guard": "tests/test_narration_kokoro_presence.py asserts the TTS lock, the model dir env, the hashed en_core_web_sm wheel, the non-root user, and an active kokoro== pin in the lock. Mutation-tested: removing the lock and env from the Dockerfile fails two tests."
+  },
+  "real_runtime_verification": {
+    "image": "ovf-narration:phase2-baseline",
+    "kokoro_import": "PASS - kokoro 0.9.4, torch 2.15.0+cpu, soundfile 0.14.0 import in the built image",
+    "real_synthesis": {
+      "result": "PASS",
+      "provider_status": "('ready', '')",
+      "first_synthesis": "5.93s, 264,678 bytes, 6.000s audio, 22050 Hz, wav",
+      "second_synthesis_same_voice": "1.13s, 132,378 bytes, initializations stayed at 1 (pipeline reused)",
+      "model_dir_mounted": "C:/ProgramData/OJU Video Forge/models/kokoro (kokoro-v1_0.pth 327 MB, config.json, voices/af_bella.pt etc.) read-only at /models/kokoro",
+      "run_context": "--user 10001:10001 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges"
+    },
+    "reliability_probe": {
+      "result": "PASS (5/5)",
+      "cache_reuse": "1 init for 2 gets; first 5.84s, second 0.000s, same object",
+      "bounded_lru": "3 keys into max_entries=2 -> 2 entries",
+      "concurrent_init": "6 threads -> 1 init, no errors",
+      "segmentation": "1200-char unpunctuated text -> 4 segments, max_len 399 <= 400",
+      "cancellation": "check() raising stops synthesis before completion",
+      "peak_rss_mb": 2664
+    }
+  },
+  "limitations": [
+    "Peak RSS of ~2.6 GB is a single-process figure for the CPU torch runtime after the probes; it is not a long-run or concurrent-voice memory benchmark.",
+    "No sustained multi-minute synthesis loop was run; the reliability probe covers the five named protections, not endurance."
+  ]
+}

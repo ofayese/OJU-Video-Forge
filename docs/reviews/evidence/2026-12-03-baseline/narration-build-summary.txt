@@ -1,0 +1,30 @@
+https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl 
+(12.8 MB)
+#11 56.55      ???????????????????????????????????????? 12.8/12.8 MB 15.0 MB/s eta 0:00:00
+#11 56.69 Installing collected packages: en-core-web-sm
+#11 56.78 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the 
+system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment 
+instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want 
+to suppress this warning.
+#11 56.78 Successfully installed en-core-web-sm-3.8.0
+#11 56.91 
+#11 56.91 [notice] A new release of pip is available: 25.0.1 -> 26.3
+#11 56.91 [notice] To update, run: pip install --upgrade pip
+#11 DONE 57.0s
+
+#12 [8/8] COPY app/ ./app/
+#12 DONE 0.2s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 32.8s done
+#13 exporting manifest sha256:3bef7023b655fd4db9b539314cd331feee10573402ea72e10d528346b7f8e3bc done
+#13 exporting config sha256:e00e12245b4776061c44b0de5cf46c460a19547aec91084fc890691c0879811a done
+#13 exporting attestation manifest sha256:2267d305deac7344c264bf6646d8f8a6403db1c93428fad4431647c40665ee61 0.0s done
+#13 exporting manifest list sha256:e212222e47a9f3e62bbd99f36a5fdaf982605232d1f6cc59969ecc5ffb6445ae done
+#13 naming to docker.io/library/oju-video-forge-render-worker:narration-head done
+#13 unpacking to docker.io/library/oju-video-forge-render-worker:narration-head
+#13 unpacking to docker.io/library/oju-video-forge-render-worker:narration-head 8.1s done
+#13 DONE 41.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/xw2slrn3s0pkasvripckrgtnk

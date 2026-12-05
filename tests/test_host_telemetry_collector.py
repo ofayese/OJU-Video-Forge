@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from app import host_telemetry as ht
+from app.windows_acl import resolve_grant_trustee
 
 WINDOWS = os.name == "nt"
 
@@ -733,6 +734,18 @@ def test_hardened_folder_has_an_explicit_least_privilege_ace(tmp_path, monkeypat
 
     acl = _acl(root)
     assert os.environ.get("USERNAME", "") in acl or "ERE\\" in acl, acl
-    assert "Administrators:(F)" in acl, acl
+    # The well-known principals are decided by SID, then located in the listing by
+    # the OS-rendered name for that SID. This holds on a localised Windows install
+    # (where the group is rendered e.g. "Administratoren") and still fails if the
+    # explicit ACE is missing, because an inherited-only entry carries the (I) flag.
+    for sid in ("S-1-5-18", "S-1-5-32-544"):
+        trustee = resolve_grant_trustee(sid)
+        assert trustee, f"could not resolve a trustee name for {sid}"
+        rendered = trustee.lstrip("*").split("\\")[-1]
+        line = next((ln for ln in acl.splitlines() if rendered in ln), "")
+        assert line, f"no ACE for {sid} ({rendered}) on folder: {acl}"
+        flags = line.split(rendered, 1)[1].split(":", 1)[0]
+        assert "(I)" not in flags, (
+            f"{sid} ACE is inherited-only, not explicit: {line!r} in {acl}")
     for broad in ("Everyone", "BUILTIN\\Users", "Authenticated Users"):
         assert broad not in acl, f"broad principal {broad!r} present on folder: {acl}"

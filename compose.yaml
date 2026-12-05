@@ -125,6 +125,10 @@ services:
     # container: the worker imports, runs app.worker_health, and reaches
     # FFmpeg/espeak-ng with CapDrop=[ALL] and no added capabilities.
     build: {context: ., dockerfile: services/worker/Dockerfile}
+    # cpus/mem/pids are a compensating control: they bound the blast radius of a
+    # parser or resource-exhaustion issue in a package that has no upstream fix
+    # yet (see the owner-decision register), and they make FFmpeg's thread count
+    # predictable. The narration worker gains the same shape via compose.narration.yaml.
     cpus: 2.0
     mem_limit: 2g
     pids_limit: 128
@@ -166,6 +170,15 @@ services:
 
   dispatcher:
     <<: *common
+    # The dispatcher runs the api image but does NOT need the image's gosu
+    # privilege-drop entrypoint: it is a pure DB+Redis consumer and never touches
+    # the artifact or telemetry volumes. Running it directly as the non-root
+    # 'forge' user (uid 10001) avoids the entrypoint's setuid drop, which fails
+    # under ``cap_drop: [ALL]`` ("operation not permitted") and restart-loops the
+    # dispatcher so no outbox row is ever delivered. No capability is added, so
+    # the "only the api adds capabilities" control still holds.
+    user: "10001:10001"
+    entrypoint: []
     build: {context: ., dockerfile: services/api/Dockerfile, target: runtime}
     command: ["python", "-m", "app.dispatcher"]
     cpus: 0.5

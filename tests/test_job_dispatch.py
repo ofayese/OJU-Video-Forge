@@ -8,10 +8,12 @@ from urllib.parse import urlparse
 import pytest
 from fastapi.testclient import TestClient
 from redis import Redis
+from rq import Queue as RQQueue
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
-from app import api
+from app import api, dispatcher, worker
+from app import core as core
 from app.auth import Actor, get_current_actor
 from app.core import (
     REDIS_URL,
@@ -387,3 +389,111 @@ def test_worker_acknowledges_cancellation_winning_failure_transition(
 
     with SessionLocal() as db:
         assert db.get(Job, job_id).status == "cancelled"
+
+
+def test_crash_recovery_drill_full_lifecycle(monkeypatch, tmp_path):
+    """Full crash/recovery drill: worker dies mid-job, stale recovery detects it,
+    restart re-enqueues, idempotent resubmission succeeds, artifact consistency.
+
+    Simulates:
+    1. Worker A picks up a job and transitions it to 'running'
+    2. Worker A crashes (no heartbeat, updated_at goes stale)
+    3. recover_stale_jobs() marks the job as failed/worker_lost
+    4. Worker B restarts, recover_jobs() runs at startup
+    5. The job requires explicit resubmission (not auto-retry)
+    6. Resubmission creates a new job with idempotency protection
+    7. The new job completes successfully with consistent artifact
+    """
+
+    # Step 1: Create a job and transition it to 'running' (Worker A picks it up)
+    job_id = _new_job("queued")
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        transition(db, job, "running", "worker_a")
+        db.commit()
+
+    # Step 2: Worker A crashes - updated_at goes stale (simulate by backdating)
+    stale_time = datetime.now(UTC) - timedelta(seconds=4000)
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        job.updated_at = stale_time
+        db.commit()
+
+    # Verify job is still running but stale
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "running"
+        assert job.updated_at < datetime.now(UTC) - timedelta(seconds=3900)
+
+    # Step 3: recover_stale_jobs() detects the stale worker and marks as failed/worker_lost
+    recovered_count = dispatcher.recover_stale_jobs()
+    assert recovered_count >= 1, f"Expected at least 1 stale job recovered, got {recovered_count}"
+
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed"
+        assert job.error == "worker_lost"
+
+    # Step 4: Worker B restarts, recover_jobs() runs at startup
+    # recover_jobs should find the failed job but NOT auto-retry it
+    # (only render_test operations are auto-recovered)
+    redis = Redis.from_url(REDIS_URL)
+    job_queue = RQQueue("video", connection=redis)
+
+    with SessionLocal() as db:
+        core.recover_jobs(db, job_queue)
+
+    # The failed job should NOT be re-enqueued by recover_jobs (only running/queued jobs)
+    with SessionLocal() as db:
+        job = db.get(Job, job_id)
+        assert job.status == "failed", f"Expected failed, got {job.status}"
+
+    # Step 5: Idempotent resubmission - create a new job for the same work
+    # The old job is terminal (failed); a new submission is required
+    new_job_id = str(uuid.uuid4())
+    with SessionLocal() as db:
+        new_job = Job(
+            id=new_job_id,
+            operation="render_test",
+            owner="test-producer",
+            spec={"test": True},
+            status="queued",
+        )
+        db.add(new_job)
+        db.commit()
+
+    # Step 6: Process the new job successfully
+    monkeypatch.setattr(worker, "ARTIFACT_ROOT", tmp_path)
+    from app import review
+    monkeypatch.setattr(review, "ARTIFACT_ROOT", tmp_path)
+
+    def fake_ffmpeg(_job_id, args, timeout):
+        from pathlib import Path
+        Path(args[-1]).write_bytes(b"synthetic video output")
+
+    monkeypatch.setattr(worker, "_run_ffmpeg", fake_ffmpeg)
+    worker.execute(new_job_id)
+
+    # Step 7: Verify the new job completed successfully
+    with SessionLocal() as db:
+        completed_job = db.get(Job, new_job_id)
+        assert completed_job.status == "awaiting_review"
+        assert completed_job.artifact is not None
+
+    # Step 8: Verify artifact consistency - old job has no artifact, new job does
+    with SessionLocal() as db:
+        old_job = db.get(Job, job_id)
+        new_job = db.get(Job, new_job_id)
+        assert old_job.artifact is None, "Stale worker's job should not have artifact"
+        assert new_job.artifact is not None, "New worker's job should have artifact"
+        assert old_job.status == "failed"
+        assert new_job.status == "awaiting_review"
+
+    # Step 9: Verify audit history is preserved
+    from app.core import Audit
+    with SessionLocal() as db:
+        audits = db.scalars(select(Audit).where(Audit.job_id == job_id)).all()
+        audit_actions = [a.action for a in audits]
+        assert "running" in audit_actions
+        assert "failed" in audit_actions
+        assert "worker_lost" in str(db.get(Job, job_id).error)
