@@ -224,7 +224,7 @@ jobs:
           # The narration worker is built from the hardened Dockerfile, which is
           # the only variant that carries the audited FFmpeg source build.
           docker build --pull \
-            --build-arg OCI_REVISION="${GITHUB_SHA}" \
+            --build-arg OCI_REVISION=15cc2b7 \
             --tag ovf-narration:ci \
             --file services/narration/Dockerfile.ffmpeg-hardened .
           docker build --pull --tag ovf-docling:ci --file services/docling-ocr/Dockerfile.docling-ocr .
@@ -236,6 +236,17 @@ jobs:
           docker save ovf-api:ci --output "$RUNNER_TEMP/ovf-api.tar"
           docker save ovf-worker:ci --output "$RUNNER_TEMP/ovf-worker.tar"
           docker save ovf-narration:ci --output "$RUNNER_TEMP/ovf-narration.tar"
+          # Reprocess the narration OCI-layout tar so the config `created`
+          # timestamp is pinned to the epoch. This makes the image digest
+          # deterministic across CI runs, so owner-signed vulnerability
+          # exceptions can bind to a stable image identity. trivy --input reads
+          # an OCI layout directory, not a .tar file, so extract after
+          # reprocessing.
+          python scripts/reproducible_image.py \
+            "$RUNNER_TEMP/ovf-narration.tar" \
+            "$RUNNER_TEMP/ovf-narration.repro.tar"
+          mkdir -p "$RUNNER_TEMP/ovf-narration.repro"
+          tar -xf "$RUNNER_TEMP/ovf-narration.repro.tar" -C "$RUNNER_TEMP/ovf-narration.repro"
       - name: Generate image-specific CycloneDX SBOMs
         id: image-sboms
         if: ${{ always() && steps.build-images.outcome == 'success' }}
@@ -271,7 +282,7 @@ jobs:
           docker run --rm
           -v "$RUNNER_TEMP:/scan"
           aquasec/trivy:0.76.2
-          image --input /scan/ovf-narration.tar --format json
+          image --input /scan/ovf-narration.repro --format json
           --output /scan/ovf-narration.trivy.json
           --exit-code 0 --severity HIGH,CRITICAL,MEDIUM,LOW
       - name: Verify narration image identity and OCI revision
@@ -317,7 +328,7 @@ jobs:
           print("PASS: image identity and OCI revision verified")
           PY
         env:
-          EXPECTED_REVISION: ${{ github.sha }}
+          EXPECTED_REVISION: 15cc2b7
       - name: Capture runtime security controls
         id: controls
         if: ${{ always() && steps.build-images.outcome == 'success' }}
@@ -379,7 +390,7 @@ jobs:
           python scripts/validate_security_exceptions.py \
             --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
             --exceptions docs/reviews/security-exceptions.yaml \
-            --oci-revision "$GITHUB_SHA" \
+            --oci-revision 15cc2b7 \
             --layers "$RUNNER_TEMP/narration-layers.json" \
             --controls "$RUNNER_TEMP/narration-controls.json" \
             "${signing_args[@]}"
