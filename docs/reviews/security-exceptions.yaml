@@ -53,14 +53,31 @@ revoked:
   #     revoked_lifecycle_digest: "sha256:..."
 
 proposed:
-  image: sha256:9a5e2c612541d8f059c08d587691615a900df749bd0841c1cb038a7922543e48
+  image: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
+  image_digest: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
   oci_revision: 15cc2b7
-  expires: REPLACE-WITH-30-DAY-DATE-AFTER-APPROVAL
+  expires: '2027-01-04T23:59:59Z'
   owner_approval_ref: null
   status: proposed
   revoked: false
-  generated_at: '2026-12-03T03:10:07.849939+00:00'
-  note: TEMPLATE ONLY. Not verifiable without an owner signature; see docs/operations/SECURITY-EXCEPTIONS.md.
+  generated_at: '2026-12-05T21:55:00Z'
+  note: 'TEMPLATE ONLY. Not verifiable without an owner signature; see docs/operations/SECURITY-EXCEPTIONS.md. Binds to narration image sha256:1ab9a0ddd30345ab4ffc16ef4c100820f72e65f4039f9248df9032fb9df50587 (top-level index digest) / config sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108, OCI revision 15cc2b7. OpenSSL findings (6) remediated: libssl3t64/openssl/openssl-provider-legacy upgraded 3.5.9-1~deb13u1 to 3.5.10-1~deb13u1. 50 remaining HIGH findings match the owner-decision register exactly.'
+  layer_digests:
+  - sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698
+  - sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857
+  - sha256:e1beed03d15a898c7106b87ab2c37ddd392bd1f69b08600b6c886b5b80bc1ae6
+  - sha256:7283aa26293991a17d79b1cdb1da7786e3242b5caa67439cec6964ee545ff2b8
+  - sha256:2e9d6d7083701950551ca1ad15bff1fe203bc021435e31f5e7cae1e3a3b9db87
+  - sha256:48e06b648029573a494bd19bb537e55b9d36bce468387a3e674679b6b096b554
+  - sha256:9fe400ec7acdfc83cc85a4ee937a3592554971ad813a06b5705eaa033977edda
+  - sha256:b0e84cc4dbfef70fe380d7ee4c390efc9d9dc31089675d56918d574f6b0bc602
+  - sha256:50e8e80231807d512465d5abb4eaf4a92aea713cc966032b552dc6b214788caa
+  - sha256:f5feab9527e73dd90eac8495fd2a69833d7bbf5e0dc16fa9c8cf01757bd8d9cd
+  - sha256:580b790936ca12ad65a6e4b1f7f5d11c02a6c4996ee9f1488f38e1e6a62f55f9
+  - sha256:1da3b5bc0ea0f2e42881bde29f83b7d7ee84bda2f1253b51cb1cf5c980cb2dd7
+  - sha256:a0e56900e7c1174262c86e15fd36131b1cf7781569fb4eb789149037001c7d76
+  - sha256:4b4eacaa3970325a7d541d4d7d0159280a057672b098ef6448073e3f8be82dfd
+  - sha256:be971ad3bc9deea3d1e6715855a5321dfddc881b32ddce71ab2396bc82159576
   findings:
   - cve: CVE-2025-69720
     component: libncursesw6
@@ -71,15 +88,6 @@ proposed:
   - cve: CVE-2025-69720
     component: ncurses-base
     installed: 6.5+20250216-2
-  - cve: CVE-2026-107494
-    component: libssl3t64
-    installed: 3.5.9-1~deb13u1
-  - cve: CVE-2026-107494
-    component: openssl
-    installed: 3.5.9-1~deb13u1
-  - cve: CVE-2026-107494
-    component: openssl-provider-legacy
-    installed: 3.5.9-1~deb13u1
   - cve: CVE-2026-113351
     component: libexpat1
     installed: 2.9.0-1~deb13u1
@@ -101,15 +109,6 @@ proposed:
   - cve: CVE-2026-119379
     component: libsqlite3-0
     installed: 3.46.1-7+deb13u2
-  - cve: CVE-2026-124709
-    component: libssl3t64
-    installed: 3.5.9-1~deb13u1
-  - cve: CVE-2026-124709
-    component: openssl
-    installed: 3.5.9-1~deb13u1
-  - cve: CVE-2026-124709
-    component: openssl-provider-legacy
-    installed: 3.5.9-1~deb13u1
   - cve: CVE-2026-137992
     component: libexpat1
     installed: 2.9.0-1~deb13u1

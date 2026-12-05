@@ -61,9 +61,14 @@ def _findings(scan: dict) -> list[dict]:
 
 
 def _layer_digests(scan: dict) -> list[str]:
-    """Layer DiffIDs from the scan, if Trivy emitted them (may be empty)."""
-    rootfs = ((scan.get("Metadata") or {}).get("ImageConfig") or {}).get("RootFS") or {}
-    layers = rootfs.get("Layers")
+    """Layer DiffIDs from the scan.
+
+    Trivy 0.76.2 emits `ImageConfig.rootfs.diff_ids` (lowercase OCI spelling).
+    Some versions also expose `RootFS.Layers`. Accept either.
+    """
+    image_config = scan.get("Metadata", {}).get("ImageConfig", {})
+    rootfs = image_config.get("rootfs") or image_config.get("RootFS") or {}
+    layers = rootfs.get("diff_ids") or rootfs.get("Layers")
     return list(layers) if isinstance(layers, list) else []
 
 

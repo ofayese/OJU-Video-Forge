@@ -121,7 +121,9 @@ def load_scan(path: Path) -> dict:
         "repo_digests": list(meta.get("RepoDigests") or []),
         "revision": labels.get("org.opencontainers.image.revision"),
         "diff_ids": list((meta.get("ImageConfig") or {})
-                         .get("RootFS", {}).get("Layers") or []),
+                         .get("rootfs", {}).get("diff_ids")
+                         or (meta.get("ImageConfig") or {}).get("RootFS", {}).get("Layers")
+                         or []),
         "findings": findings,
     }
 
