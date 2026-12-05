@@ -1,8 +1,8 @@
 # Final Evidence Report — OJU Video Forge Security Remediation & PR Backlog
 
 **Repository:** `C:\Users\akoso\src\OJU-Video-Forge`
-**Branch:** `main` at `7536d34` (includes MD060 fix commit `7536d34`)
-**Working tree:** clean (two untracked doc files committed: `PER-FINDING-DECISION-MATRIX-NARRATION-HIGH.md`, `FINAL-EVIDENCE-REPORT-2026-12-05.md`)
+**Branch:** `main` at `9c931c4` (includes MD060 fix commit `7536d34`)
+**Working tree:** clean (two doc files committed: `PER-FINDING-DECISION-MATRIX-NARRATION-HIGH.md` at `7536d34`, `FINAL-EVIDENCE-REPORT-2026-12-05.md` at `9c931c4`)
 **Remote:** `origin` = `https://github.com/ofayese/OJU-Video-Forge.git`
 **Date:** 2026-12-05
 
@@ -90,7 +90,7 @@ The 61-finding baseline includes 5 `login` package findings + `ncurses-bin` CVE-
 |----|----------|--------|-------|-----------|---------------------------|-------------|
 | #78 | `07861ae0` | `fix/narration-trivy-evidence-ci` | CLOSED | — | Yes (superseded by #80) | CLOSED_SUPERSEDED |
 | #79 | `7546344c` | same as #80 | CLOSED | — | Yes (duplicate of #80) | CLOSED_SUPERSEDED |
-| #80 | `e59a04f` | `fix/ci-security-remediation` | OPEN | MERGEABLE | No | OPEN_BLOCKED (narration security gate) |
+| #80 | `2c0f2a7` | `fix/ci-security-remediation` | OPEN | MERGEABLE | No | OPEN_BLOCKED (narration security gate) |
 | #81 | `a12d7c58` | `dependabot/npm/...` | MERGED | — | Yes | MERGED |
 | #82 | `0789b4b6` | `dependabot/actions/...` | MERGED | — | Yes | MERGED |
 | #83 | `ef068743` | `dependabot/pip/...` | MERGED | — | Yes | MERGED |
@@ -115,14 +115,14 @@ The 61-finding baseline includes 5 `login` package findings + `ncurses-bin` CVE-
 
 | Check | Command | Exit Code | Result | Tested Revision |
 |-------|---------|-----------|--------|-----------------|
-| Repository validator | `python scripts/validate_repository.py` | 0 | PASS | `7536d34` |
-| Dependency lock validator | `python scripts/check_dependency_locks.py` | 0 | PASS | `7536d34` |
-| Acceptance register validator | `python scripts/validate_acceptance_register.py` | 0 | PASS | `7536d34` |
-| Ruff lint | `python -m ruff check app tests alembic scripts` | 0 | All checks passed | `7536d34` |
-| Python tests | `python -m pytest -q -p no:cacheprovider` | 0 | 975 passed, 57 skipped, 0 failed | `7536d34` |
-| Frontend typecheck | `cd frontend && npm run typecheck` | 0 | Pass | `7536d34` |
-| Frontend tests | `cd frontend && npm test` | 0 | 104 passed, 104 total | `7536d34` |
-| Markdownlint (MD060) | `markdownlint docs/reviews/PER-FINDING-DECISION-MATRIX-NARRATION-HIGH.md` | 0 MD060 errors | MD060 fixed; MD013 pre-existing | `7536d34` |
+| Repository validator | `python scripts/validate_repository.py` | 0 | PASS | `9c931c4` |
+| Dependency lock validator | `python scripts/check_dependency_locks.py` | 0 | PASS | `9c931c4` |
+| Acceptance register validator | `python scripts/validate_acceptance_register.py` | 0 | PASS | `9c931c4` |
+| Ruff lint | `python -m ruff check app tests alembic scripts` | 0 | All checks passed | `9c931c4` |
+| Python tests | `python -m pytest -q -p no:cacheprovider` | 0 | 975 passed, 57 skipped, 0 failed | `9c931c4` |
+| Frontend typecheck | `cd frontend && npm run typecheck` | 0 | Pass | `9c931c4` |
+| Frontend tests | `cd frontend && npm test` | 0 | 104 passed, 104 total | `9c931c4` |
+| Markdownlint (MD060) | `markdownlint docs/reviews/PER-FINDING-DECISION-MATRIX-NARRATION-HIGH.md` | 0 MD060 errors | MD060 fixed; MD013 pre-existing | `9c931c4` |
 
 ---
 
@@ -157,9 +157,9 @@ The 61-finding baseline includes 5 `login` package findings + `ncurses-bin` CVE-
 | File | Status |
 |------|--------|
 | `docs/reviews/PER-FINDING-DECISION-MATRIX-NARRATION-HIGH.md` | Committed (7536d34) — MD060 table alignment fixed |
-| `docs/reviews/FINAL-EVIDENCE-REPORT-2026-12-05.md` | Committed (7536d34) — this report |
+| `docs/reviews/FINAL-EVIDENCE-REPORT-2026-12-05.md` | Committed (9c931c4) — this report |
 | `docs/reviews/security-exceptions.yaml` | Unchanged — `proposed:` block only, no `active:` |
-| `requirements-narration-tts.lock.txt` | Committed (7536d34) — thinc 8.3.14, curated packages reverted, stale hash removed |
+| `requirements-narration-tts.lock.txt` | Committed (9c931c4) — thinc 8.3.14, curated packages reverted, stale hash removed |
 
 ---
 
