@@ -1,7 +1,7 @@
 # Final Evidence Report — OJU Video Forge Security Remediation & PR Backlog
 
 **Repository:** `C:\Users\akoso\src\OJU-Video-Forge`
-**Branch:** `main` at `eb2108252dd0eaf3f42a6a9e59a0e10dc8b2ebf7` (pushed to origin)
+**Branch:** `main` at `89e9aa2` (pushed to origin)
 **Feature branch:** `fix/reproducible-narration-image` at `fb6f8cc` (merged into main via PR #95)
 **PR:** #95 — `fix: reproducible narration image + signed security exception SECEX-2026-001` — MERGED
 **Working tree:** clean
