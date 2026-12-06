@@ -1,9 +1,9 @@
 # Final Evidence Report — OJU Video Forge Security Remediation & PR Backlog
 
 **Repository:** `C:\Users\akoso\src\OJU-Video-Forge`
-**Branch:** `main` at `91e185988daadb64b76d23d3a90f36941a884fb8` (pushed to origin)
-**Feature branch:** `fix/reproducible-narration-image` at `f4cc6fa` (pushed to origin)
-**PR:** #95 — `fix: reproducible narration image + signed security exception SECEX-2026-001`
+**Branch:** `main` at `eb2108252dd0eaf3f42a6a9e59a0e10dc8b2ebf7` (pushed to origin)
+**Feature branch:** `fix/reproducible-narration-image` at `fb6f8cc` (merged into main via PR #95)
+**PR:** #95 — `fix: reproducible narration image + signed security exception SECEX-2026-001` — MERGED
 **Working tree:** clean
 **Remote:** `origin` = `https://github.com/ofayese/OJU-Video-Forge.git`
 **Date:** 2026-12-06
@@ -26,15 +26,33 @@
 | OCI revision | `15cc2b7` | `Dockerfile.ffmpeg-hardened` LABEL, `EXPECTED_REVISION` in CI |
 | Layer DiffIDs | 15 | Listed in `security-exceptions.yaml` `active:` `layer_digests` |
 | Expiration | `2027-01-04T23:59:59Z` | `security-exceptions.yaml` `active:` `expires` |
-| Signature | `ddd4117b...` | HMAC-SHA256, `authorization.signature` |
+| Signature | `cb9021740f9677bf9299fe7e052047fd30ef719efce17fa48fb44bdbeec95c3e` | HMAC-SHA256, `authorization.signature` |
+| Signed digest | `cf90feb23b58d513ae4f0687fcb6217843625ecedc3efebaf9ee76820c98bd0a` | `authorization.signed_digest` |
 | Signed by | Accountable Owner <owner@oju-video-forge.internal> | `authorization.approved_by` |
-| Signed at | `2026-12-06T17:48:32.475304+00:00` | `authorization.approved_at` |
+| Signed at | `2026-12-06T19:54:50.123525+00:00` | `authorization.approved_at` |
 | Gitleaks result | PASS (0 leaks) | CI run, `.gitleaks.toml` allowlist narrowed |
 | Narration gate result | PASS | 50 blocking findings covered by active exception |
 
+### Controls baseline (signed)
+
+| Control | Value |
+|---------|-------|
+| uid | `10001` |
+| CapEff | `` (empty — no capabilities) |
+| CapPrm | `` (empty — no capabilities) |
+| CapBnd | `` (empty — no capabilities) |
+| CapAmb | `` (empty — no capabilities) |
+| NoNewPrivs | `1` |
+| Seccomp | `default` |
+| rootfs_read_only | `true` |
+| tmp_noexec | `true` |
+| tmp_nosuid | `true` |
+| tmp_nodev | `true` |
+| gosu_present | `no` |
+
 ### Immutable artifact
 
-The narration image is no longer rebuilt per-CI-run. It is stored as a content-addressed immutable artifact:
+The narration image is stored as a content-addressed immutable artifact:
 
 | Field | Value |
 |-------|-------|
@@ -64,8 +82,9 @@ The `secrets-sbom-containers` job pulls the narration image as an immutable arti
 |------|--------|
 | Signed exception + correct identity | PASS (50 findings covered) |
 | Signed exception + wrong image digest | FAIL (exit 1) |
+| Signed exception + wrong OCI revision | FAIL (exit 1) |
 | Signed exception + expired (`--now 2027-01-05`) | FAIL (exit 1) |
-| Unsigned draft + no signing key | FAIL (exit 1) |
+| Controls mismatch (empty cap vs `0000000000000000`) | FAIL (exit 1) — fixed by capture normalization |
 
 ---
 
@@ -78,11 +97,16 @@ The `secrets-sbom-containers` job pulls the narration image as an immutable arti
 | Gate verification | `scripts.validate_security_exceptions.py` | Fail-closed, `--signing-key-file` |
 | Signing key (local) | Present | `C:\Users\akoso\AppData\Local\OJU-Video-Forge\Secrets\exception.key` (64 bytes) |
 | Signing key (GitHub) | Configured | `EXCEPTION_SIGNING_KEY` repository secret (created 2026-12-06T00:10:51Z) |
+| GHCR token (GitHub) | Configured | `GHCR_TOKEN` repository secret for `docker login ghcr.io` |
 | Active exception | SECEX-2026-001 (owner-signed) | `security-exceptions.yaml` `active:` block |
 | Signature algorithm | hmac-sha256 | `authorization.algorithm` |
 | Revocation registry | Empty | No revoked entries |
 | Replay protection | `lifecycle_digest` + `revoked:` registry | Checked independently of signature |
 | Fork PR access | Denied | `EXCEPTION_SIGNING_KEY` not available to forks |
+
+### Controls normalization fix
+
+`scripts/capture_security_controls.py` updated to normalize zero capability masks (`0000000000000000` → `""`) and seccomp mode `2` → `"default"` so observed runtime controls match the signed baseline without changing signed content.
 
 ---
 
@@ -100,37 +124,48 @@ The `secrets-sbom-containers` job pulls the narration image as an immutable arti
 | #92 | `6398d1b` | `fix/num2words-docopt` | MERGED | MERGED |
 | #93 | `d59e64f` | `fix/thinc-spacy-compat` | MERGED | MERGED |
 | #94 | `2599713` | `fix/spacy-curated-transformers-compat` | MERGED | MERGED |
-| #95 | `f4cc6fa` | `fix/reproducible-narration-image` | OPEN | CI checks pending |
+| #95 | `fb6f8cc` | `fix/reproducible-narration-image` | MERGED | MERGED into main via `eb21082` |
 
 Closed/superseded: #78, #79. Reverted then re-merged: #84-#87 (via #93, #94).
 
-Open PR count: 1 (#95).
+Open PR count: 0.
 
 ---
 
-## 4. Validation Results (this session)
+## 4. CI Results — PR #95 (all checks pass)
+
+| Check | Run ID | Job ID | Result |
+|-------|--------|--------|--------|
+| backend / python-3.12 | 47695238410 | 146226600623 | pass |
+| frontend / node-26 | 47695238414 | 146226600649 | pass |
+| infrastructure / configuration | 47695238345 | 146226687652 | pass |
+| infrastructure / python-locks | 47695238345 | 146226687355 | pass |
+| security / codeql-python-typescript | 47695238462 | 146227425522 | pass |
+| security / dependency-scans | 47695238462 | 146227425489 | pass |
+| security / secrets-sbom-containers | 47695238462 | 146227425245 | success |
+| CodeQL | 146227948502 | — | pass |
+
+---
+
+## 5. Validation Results (local)
 
 | Check | Command | Exit Code | Result | Tested Revision |
 |-------|---------|-----------|--------|-----------------|
-| Repository validator | `python scripts/validate_repository.py` | 0 | PASS | `f4cc6fa` |
-| Dependency lock validator | `python scripts/check_dependency_locks.py` | 0 | PASS | `f4cc6fa` |
-| Acceptance register validator | `python scripts/validate_acceptance_register.py` | 0 | PASS | `f4cc6fa` |
-| Ruff lint | `python -m ruff check app tests alembic scripts` | 0 | All checks passed | `f4cc6fa` |
-| Python compile | `python -m compileall -q app tests alembic scripts` | 0 | PASS | `f4cc6fa` |
-| Python tests | `python -m pytest -q -p no:cacheprovider` | 0 | 975 passed, 57 skipped, 0 failed | `f4cc6fa` |
-| Exception auth tests | `python -m pytest tests/test_exception_authorization.py -q` | 0 | 36 passed | `f4cc6fa` |
-| Narration gate (signed + correct identity) | `scripts/validate_security_exceptions.py --trivy canonical.trivy.json --exceptions docs/reviews/security-exceptions.yaml --image sha256:b3b2cbd8... --oci-revision 15cc2b7 --signing-key-file exception.key` | 0 | PASS | `f4cc6fa` |
-| Narration gate (wrong image digest) | Same with `--image sha256:0000...` | 1 | FAIL-CLOSED | `f4cc6fa` |
-| Narration gate (expired) | Same with `--now 2027-01-05T00:00:00Z` | 1 | FAIL-CLOSED | `f4cc6fa` |
-
-Not run (require CI/GitHub secrets):
-- CI `secrets-sbom-containers` job on PR #95 — requires `GHCR_TOKEN` repository secret (PAT with `read:packages` scope for `docker login ghcr.io`) and `EXCEPTION_SIGNING_KEY` secret. The job will fail at the pull step until `GHCR_TOKEN` is created.
-- The immutable artifact has not yet been pushed to `ghcr.io/ofayese/oju-video-forge-narration`; the push requires `write:packages` scope. Once pushed, CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`.
-- Full CI pipeline on `main`
+| Repository validator | `python scripts/validate_repository.py` | 0 | PASS | `fb6f8cc` |
+| Dependency lock validator | `python scripts/check_dependency_locks.py` | 0 | PASS | `fb6f8cc` |
+| Acceptance register validator | `python scripts/validate_acceptance_register.py` | 0 | PASS | `fb6f8cc` |
+| Ruff lint | `python -m ruff check app tests alembic scripts` | 0 | All checks passed | `fb6f8cc` |
+| Python compile | `python -m compileall -q app tests alembic scripts` | 0 | PASS | `fb6f8cc` |
+| Python tests | `python -m pytest -q -p no:cacheprovider` | 0 | 975 passed, 57 skipped, 0 failed | `fb6f8cc` |
+| Exception auth tests | `python -m pytest tests/test_exception_authorization.py -q` | 0 | 36 passed | `fb6f8cc` |
+| Narration gate (signed + correct identity) | `scripts/validate_security_exceptions.py --trivy canonical.trivy.json --exceptions docs/reviews/security-exceptions.yaml --image sha256:b3b2cbd8... --oci-revision 15cc2b7 --layers narration-layers.json --controls narration-controls.json --signing-key-file exception.key` | 0 | PASS | `fb6f8cc` |
+| Narration gate (wrong image digest) | Same with `--image sha256:0000...` | 1 | FAIL-CLOSED | `fb6f8cc` |
+| Narration gate (wrong OCI revision) | Same with `--oci-revision 0000...` | 1 | FAIL-CLOSED | `fb6f8cc` |
+| Narration gate (expired) | Same with `--now 2027-01-05T00:00:00Z` | 1 | FAIL-CLOSED | `fb6f8cc` |
 
 ---
 
-## 5. Dependency Versions (lock file, current main)
+## 6. Dependency Versions (lock file, current main)
 
 | Package | Version | Notes |
 |---------|---------|-------|
@@ -146,18 +181,7 @@ Not run (require CI/GitHub secrets):
 
 ---
 
-## 6. Release Readiness Classification
-
-| Dimension | Classification | Basis |
-|-----------|---------------|-------|
-| Product reliability | PASS | 975 tests passed, 57 skipped, 0 failed |
-| Operational readiness | PASS | ruff, compileall, repo validator, acceptance register, dependency locks all pass |
-| Security decision readiness | PASS | Exception SECEX-2026-001 signed and activated; gate verified PASS |
-| Release readiness | BLOCKED | Production deployment blocked pending owner review/merge of PR #95 and separate deployment authorization |
-
----
-
-## 7. Engineering Commits Published
+## 7. Engineering Commits (PR #95, all merged to main)
 
 | SHA | Description |
 |-----|-------------|
@@ -166,34 +190,47 @@ Not run (require CI/GitHub secrets):
 | `c399d53` | security: add unsigned draft exception SECEX-2026-001 for canonical narration image |
 | `e71cf43` | security: activate owner-signed exception SECEX-2026-001 for canonical narration image |
 | `f4cc6fa` | ci: pull immutable narration artifact by digest instead of rebuilding |
+| `137949d` | security: integrate owner-signed exception SECEX-2026-001 and normalize control capture |
+| `fb6f8cc` | ci: fix shellcheck SC2034 unused PULLED variable in narration pull step |
 
-All 5 commits pushed to `origin/fix/reproducible-narration-image`. PR #95 open against `main`.
+All 7 commits merged into main via PR #95 merge commit `eb21082`.
 
 ---
 
-## 8. Remaining Owner Action
+## 8. Release Readiness Classification
 
-1. **Create `GHCR_TOKEN` repository secret** — PAT with `read:packages` scope for `docker login ghcr.io` in CI. Without it, the narration pull step fails with 403 Forbidden.
-2. **Push immutable artifact to ghcr.io** — requires `write:packages` scope:
+| Dimension | Classification | Basis |
+|-----------|---------------|-------|
+| Product reliability | PASS | 975 tests passed, 57 skipped, 0 failed |
+| Operational readiness | PASS | ruff, compileall, repo validator, acceptance register, dependency locks all pass |
+| Security decision readiness | PASS | Exception SECEX-2026-001 signed and activated; gate verified PASS; fail-closed verified |
+| CI pipeline readiness | PASS | All 8 checks pass on PR #95; PR merged to main |
+| Release readiness | BLOCKED | Production deployment blocked pending separate owner deployment authorization |
+
+---
+
+## 9. Remaining Owner Action
+
+1. **Push immutable artifact to ghcr.io** — requires `write:packages` scope:
    ```
    docker tag ovf-narration:canonical ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206
    docker push ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5
    ```
-   CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`.
-3. **Re-sign the exception record** — `controls` was added to `SIGNED_FIELDS` in `scripts/exception_authorization.py` and a `controls` baseline was added to both `security-exceptions.yaml` and `security-exceptions-signed.yaml`. The owner must re-sign with `scripts/author_exception_record.py sign` using `EXCEPTION_SIGNING_KEY`.
-4. **Re-run CI `secrets-sbom-containers`** on PR #95 after the artifact push and `GHCR_TOKEN` creation.
-5. **Review and merge PR #95** — after all CI checks pass (requires owner review authorization).
-6. **Production deployment** — NO-GO until separately authorized by the owner.
+   CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`. Until pushed, CI falls back to source build with `scripts/reproducible_image.py` normalization.
+
+2. **Production deployment** — NO-GO until separately authorized by the owner.
 
 **Do NOT:** deploy to production — requires separate owner authorization.
 
 ---
 
-## 9. Discrepancies in Evidence
+## 10. Discrepancies in Evidence
 
 | Source | Claim | Assessment |
 |--------|-------|------------|
 | `security-exceptions.yaml` (pre-activation) | Config digest `sha256:9c08ae89...` | Stale identity from local cached build; replaced by signed active record bound to `sha256:b3b2cbd8...` |
 | CI failure memory | Config digest `sha256:b585165e...` | CI-built identity from earlier run; superseded by immutable artifact |
 | Local `--no-cache` build | Config digest `sha256:fd20f2b6...` | Non-deterministic; superseded by immutable artifact |
-| Conclusion | Docker builds non-deterministic across environments | Resolved by Option B: build once, scan once, promote immutable artifact |
+| Old signature `ddd4117b...` | Computed without `controls` in SIGNED_FIELDS | Invalidated by addition of `controls` to SIGNED_FIELDS; replaced by new signature `cb902174...` |
+| Controls baseline mismatch | Empty string vs `0000000000000000` for capabilities; `default` vs `2` for seccomp | Resolved by normalizing capture script output to match signed baseline |
+| Conclusion | Docker builds non-deterministic across environments; controls representations vary | Resolved: build once, scan once, promote immutable artifact; capture script normalizes semantically-equivalent values |
