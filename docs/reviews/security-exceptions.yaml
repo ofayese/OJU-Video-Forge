@@ -61,6 +61,19 @@ active:
   oci_revision: 15cc2b7
   severity: HIGH/CRITICAL
   reachability: see owner decision register
+  controls:
+    uid: "10001"
+    CapEff: ""
+    CapPrm: ""
+    CapBnd: ""
+    CapAmb: ""
+    NoNewPrivs: "1"
+    Seccomp: "default"
+    rootfs_read_only: true
+    tmp_noexec: true
+    tmp_nosuid: true
+    tmp_nodev: true
+    gosu_present: "no"
   owner: Accountable Owner <owner@oju-video-forge.internal>
   approved_at: null
   expires: '2027-01-04T23:59:59Z'

@@ -16,7 +16,7 @@ The artifact can be retrieved and verified by its content digests:
 1. **Load into Docker**: `docker load --input deployments/artifacts/ovf-narration-canonical-20261206.tar`
 2. **Verify config digest**: `docker inspect <image> --format '{{json .Config}}' | sha256sum` → should match `sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4`
 3. **Verify OCI manifest digest**: Extract `index.json` → top blob → manifest → digest → should match `sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5`
-4. **Verify layer diff_ids**: Extract manifest → layers → digest list → should match the 16 layer digests in BUILD-PROVENANCE.md
+4. **Verify layer diff_ids**: Extract manifest → layers → digest list → should match the 15 layer digests in BUILD-PROVENANCE.md
 
 ## CI retrieval
 

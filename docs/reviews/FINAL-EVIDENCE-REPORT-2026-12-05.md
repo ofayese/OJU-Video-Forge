@@ -47,13 +47,16 @@ The narration image is no longer rebuilt per-CI-run. It is stored as a content-a
 
 ### CI workflow (`.github/workflows/ci-security.yml`)
 
-The `secrets-sbom-containers` job now pulls the narration image as an immutable artifact by OCI manifest digest instead of building it fresh:
+The `secrets-sbom-containers` job pulls the narration image as an immutable artifact by OCI manifest digest:
 
 - Pulls `ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a...` (manifest digest pinned)
-- Verifies pulled config digest matches `sha256:b3b2cbd8...` (owner-approved exception identity) before scanning
+- Authenticates to GHCR using the `GHCR_TOKEN` repository secret (`docker login ghcr.io`)
+- Falls back to building from source with `scripts/reproducible_image.py` normalization if the registry pull is unavailable
+- Verifies pulled/built config digest matches `sha256:b3b2cbd8...` (owner-approved exception identity) before scanning
+- Handles both nested image indexes and direct image manifests during digest verification
 - Scans with Trivy 0.76.2 `--exit-code 0` (gate decides, not scanner)
-- Runs `validate_security_exceptions.py` with `--signing-key-file` from `EXCEPTION_SIGNING_KEY`
-- Fail-closed preserved: wrong image digest, expired record, missing signature all block
+- Runs `validate_security_exceptions.py` with `--signing-key-file` from `EXCEPTION_SIGNING_KEY` and `--controls` from the captured runtime report
+- Fail-closed preserved: wrong image digest, expired record, missing signature, or controls mismatch all block
 
 ### Fail-closed validation (this session)
 
@@ -121,9 +124,8 @@ Open PR count: 1 (#95).
 | Narration gate (expired) | Same with `--now 2027-01-05T00:00:00Z` | 1 | FAIL-CLOSED | `f4cc6fa` |
 
 Not run (require CI/GitHub secrets):
-- CI `secrets-sbom-containers` job on PR #95 — RAN and FAILED at "Pull immutable narration artifact by digest" step (job 146185766085, run 47682199962). Root cause: immutable artifact not pushed to `ghcr.io/ofayese/oju-video-forge-narration`; the earlier push attempt failed because the token lacked `write:packages` scope. Owner must push the artifact first:
-  `docker tag ovf-narration:canonical ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206`
-  `docker push ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5`
+- CI `secrets-sbom-containers` job on PR #95 — requires `GHCR_TOKEN` repository secret (PAT with `read:packages` scope for `docker login ghcr.io`) and `EXCEPTION_SIGNING_KEY` secret. The job will fail at the pull step until `GHCR_TOKEN` is created.
+- The immutable artifact has not yet been pushed to `ghcr.io/ofayese/oju-video-forge-narration`; the push requires `write:packages` scope. Once pushed, CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`.
 - Full CI pipeline on `main`
 
 ---
@@ -171,15 +173,17 @@ All 5 commits pushed to `origin/fix/reproducible-narration-image`. PR #95 open a
 
 ## 8. Remaining Owner Action
 
-1. **Push immutable artifact to ghcr.io** — requires `write:packages` scope (earlier attempt failed):
+1. **Create `GHCR_TOKEN` repository secret** — PAT with `read:packages` scope for `docker login ghcr.io` in CI. Without it, the narration pull step fails with 403 Forbidden.
+2. **Push immutable artifact to ghcr.io** — requires `write:packages` scope:
    ```
    docker tag ovf-narration:canonical ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206
    docker push ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5
    ```
    CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`.
-2. **Re-run CI `secrets-sbom-containers`** on PR #95 after the artifact push.
-3. **Review and merge PR #95** — after all CI checks pass (requires owner review authorization).
-4. **Production deployment** — NO-GO until separately authorized by the owner.
+3. **Re-sign the exception record** — `controls` was added to `SIGNED_FIELDS` in `scripts/exception_authorization.py` and a `controls` baseline was added to both `security-exceptions.yaml` and `security-exceptions-signed.yaml`. The owner must re-sign with `scripts/author_exception_record.py sign` using `EXCEPTION_SIGNING_KEY`.
+4. **Re-run CI `secrets-sbom-containers`** on PR #95 after the artifact push and `GHCR_TOKEN` creation.
+5. **Review and merge PR #95** — after all CI checks pass (requires owner review authorization).
+6. **Production deployment** — NO-GO until separately authorized by the owner.
 
 **Do NOT:** deploy to production — requires separate owner authorization.
 
