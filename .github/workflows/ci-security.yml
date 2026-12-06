@@ -9,6 +9,7 @@ name: Security CI
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: security-${{ github.event.pull_request.number || github.ref }}
