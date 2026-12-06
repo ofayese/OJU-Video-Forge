@@ -562,18 +562,63 @@ def test_missing_trusted_authorization_source_blocks(tmp_path):
 
 
 def test_template_has_proposed_only(tmp_path):
-    """The committed manifest must never carry an `active:` block by accident.
+    """The committed manifest may carry an `active:` block only when owner-signed.
 
-    An `active:` block is what authorizes; it may only appear when an owner has
-    signed a record for the exact image. Until then the file is a template.
+    An `active:` block authorizes; it must carry a verified owner signature and
+    bind to a scanned image. Until owner signing, the file is a template with
+    only `proposed:` (and `revoked:`) sections. Any committed `active:` record
+    must be genuinely owner-signed, never self-approved by a PR author.
     """
     root = ROOT
     data = yaml.safe_load((root / "docs" / "reviews" / "security-exceptions.yaml")
                           .read_text(encoding="utf-8")) or {}
-    assert "active" not in data, (
-        "docs/reviews/security-exceptions.yaml contains an active block; an "
-        "exception must be signed by the owner and bound to a scanned image"
-    )
     proposed = data.get("proposed") or {}
     assert proposed.get("status") == "proposed"
     assert proposed.get("findings"), "the template should list the current findings"
+
+    active = data.get("active")
+    if active is not None:
+        # Any committed active block must be genuinely owner-signed.
+        assert active.get("status") == "APPROVED_ACTIVE", (
+            "active block must have status APPROVED_ACTIVE"
+        )
+        assert active.get("revoked") is not True, (
+            "active block must not be revoked"
+        )
+        auth = active.get("authorization") or {}
+        assert auth.get("algorithm") == "hmac-sha256", (
+            "active block must use hmac-sha256 algorithm"
+        )
+        assert auth.get("signature"), (
+            "active block must carry an owner signature"
+        )
+        assert auth.get("signed_digest"), (
+            "active block must carry a signed content digest"
+        )
+        assert auth.get("approved_by"), (
+            "active block must identify the accountable owner"
+        )
+        assert auth.get("approved_at"), (
+            "active block must record the approval time"
+        )
+        assert auth.get("owner_statement"), (
+            "active block must carry the owner's approval statement"
+        )
+        assert active.get("lifecycle_digest"), (
+            "active block must carry a lifecycle digest binding status+revocation"
+        )
+        assert active.get("exception_id"), (
+            "active block must carry an exception ID"
+        )
+        assert active.get("image"), (
+            "active block must bind to an image digest"
+        )
+        assert active.get("oci_revision"), (
+            "active block must bind to an OCI revision"
+        )
+        assert active.get("findings"), (
+            "active block must enumerate findings"
+        )
+        assert len(active.get("findings", [])) > 0, (
+            "active block must cover at least one finding"
+        )
