@@ -7,7 +7,8 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "=== TEST 1: checksum mismatch must fail the step"
-printf '%s  %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "/t/syft.tgz" > "$TMP/check.txt"
+printf 'synthetic archive bytes\n' > "$TMP/syft.tgz"
+printf '%s  %s\n' "0000000000000000000000000000000000000000000000000000000000000000" "$TMP/syft.tgz" > "$TMP/check.txt"
 if sha256sum -c "$TMP/check.txt"; then
   echo "UNEXPECTED: mismatched archive passed verification"; exit 90
 else
