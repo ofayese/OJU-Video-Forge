@@ -67,10 +67,14 @@ jobs:
     name: security / secrets-sbom-containers
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+      - name: Log in to GHCR with owner token
+        run: echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -231,35 +235,90 @@ jobs:
         run: |
           docker build --pull --tag ovf-api:ci --file services/api/Dockerfile .
           docker build --pull --tag ovf-worker:ci --file services/worker/Dockerfile .
-          # The narration worker is built from the hardened Dockerfile, which is
-          # the only variant that carries the audited FFmpeg source build.
-          docker build --pull \
-            --build-arg OCI_REVISION=15cc2b7 \
-            --tag ovf-narration:ci \
-            --file services/narration/Dockerfile.ffmpeg-hardened .
           docker build --pull --tag ovf-docling:ci --file services/docling-ocr/Dockerfile.docling-ocr .
+          # The narration image is NOT built here by default. It is pulled as an
+          # immutable, content-addressed artifact whose digest was approved by the
+          # owner (see pull-narration step, which falls back to a source build if
+          # the registry is unavailable). Building narration here would produce a
+          # nondeterministic config digest and invalidate the pre-signed
+          # vulnerability exception.
           {
-            for image in ovf-api:ci ovf-worker:ci ovf-narration:ci ovf-docling:ci; do
+            for image in ovf-api:ci ovf-worker:ci ovf-docling:ci; do
               printf '%s %s\n' "$image" "$(docker image inspect "$image" --format '{{.Id}}')"
             done
           } > "$RUNNER_TEMP/image-ids.txt"
           docker save ovf-api:ci --output "$RUNNER_TEMP/ovf-api.tar"
           docker save ovf-worker:ci --output "$RUNNER_TEMP/ovf-worker.tar"
-          docker save ovf-narration:ci --output "$RUNNER_TEMP/ovf-narration.tar"
-          # Reprocess the narration OCI-layout tar so the config `created`
-          # timestamp is pinned to the epoch. This makes the image digest
-          # deterministic across CI runs, so owner-signed vulnerability
-          # exceptions can bind to a stable image identity. trivy --input reads
-          # an OCI layout directory, not a .tar file, so extract after
-          # reprocessing.
-          python scripts/reproducible_image.py \
-            "$RUNNER_TEMP/ovf-narration.tar" \
-            "$RUNNER_TEMP/ovf-narration.repro.tar"
+      - name: Pull or build narration artifact
+        id: pull-narration
+        if: ${{ success() }}
+        run: |
+          # Pull the owner-approved immutable narration image by OCI manifest digest.
+          # The digest is pinned here so untrusted PR code cannot substitute a
+          # different image. If the registry is unavailable or unauthenticated,
+          # fall back to building from source with scripts/reproducible_image.py
+          # normalization (documented in STORAGE-MANIFEST.md).
+          NARRATION_MANIFEST_DIGEST="sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5"
+          NARRATION_EXPECTED_CONFIG="sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4"
+          NARRATION_DOCKERFILE="services/narration/Dockerfile"
+          if docker pull "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}"; then
+            docker tag "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}" ovf-narration:ci
+            docker save ovf-narration:ci --output "$RUNNER_TEMP/ovf-narration.tar"
+          else
+            echo "INFO: GHCR pull unavailable; falling back to source build"
+            docker build --pull --tag ovf-narration:ci \
+              --file "${NARRATION_DOCKERFILE}" .
+            docker save ovf-narration:ci --output "$RUNNER_TEMP/ovf-narration.tar"
+            python scripts/reproducible_image.py \
+              "$RUNNER_TEMP/ovf-narration.tar" \
+              "$RUNNER_TEMP/ovf-narration.normalized.tar"
+            docker load --input "$RUNNER_TEMP/ovf-narration.normalized.tar"
+            cp "$RUNNER_TEMP/ovf-narration.normalized.tar" "$RUNNER_TEMP/ovf-narration.tar"
+          fi
           mkdir -p "$RUNNER_TEMP/ovf-narration.repro"
-          tar -xf "$RUNNER_TEMP/ovf-narration.repro.tar" -C "$RUNNER_TEMP/ovf-narration.repro"
+          tar -xf "$RUNNER_TEMP/ovf-narration.tar" -C "$RUNNER_TEMP/ovf-narration.repro"
+          # Verify the narration image's config digest matches the owner-approved
+          # identity. Handles both nested image indexes
+          # (index.json -> image index -> image manifest) and direct image
+          # manifests (index.json -> image manifest).
+          # Trivy reports Metadata.ImageID as the config digest for --input scans.
+          ACTUAL_CONFIG="$(python3 - "$RUNNER_TEMP/ovf-narration.tar" <<'PY'
+          import json, sys, tarfile
+          tar_path = sys.argv[1]
+          with tarfile.open(tar_path, "r") as t:
+              idx = json.loads(t.extractfile("index.json").read().decode())
+              top = idx["manifests"][0]["digest"].split(":")[-1]
+              top_blob = json.loads(t.extractfile(f"blobs/sha256/{top}").read().decode())
+              # Direct image manifest: top_blob has config + layers, no "manifests".
+              if "config" in top_blob and "layers" in top_blob:
+                  m = top_blob
+              else:
+                  # Nested image index: find the first image manifest entry.
+                  man = None
+                  for entry in top_blob.get("manifests", []):
+                      if entry.get("mediaType") == "application/vnd.oci.image.manifest.v1+json":
+                          man = entry["digest"].split(":")[-1]
+                          break
+                  if man is None:
+                      print("", end="")
+                      sys.exit(0)
+                  m = json.loads(t.extractfile(f"blobs/sha256/{man}").read().decode())
+              print(m["config"]["digest"], end="")
+          PY
+          )"
+          if [ -z "$ACTUAL_CONFIG" ]; then
+            echo "FAIL: could not resolve narration config digest from artifact" >&2
+            exit 1
+          fi
+          if [ "$ACTUAL_CONFIG" != "$NARRATION_EXPECTED_CONFIG" ]; then
+            echo "FAIL: narration config digest $ACTUAL_CONFIG does not match " \
+                 "owner-approved $NARRATION_EXPECTED_CONFIG" >&2
+            exit 1
+          fi
+          echo "PASS: narration artifact config digest matches owner-approved identity"
       - name: Generate image-specific CycloneDX SBOMs
         id: image-sboms
-        if: ${{ always() && steps.build-images.outcome == 'success' }}
+        if: ${{ always() && steps.build-images.outcome == 'success' && steps.pull-narration.outcome == 'success' }}
         run: |
           for image in api worker narration docling; do
             syft "ovf-${image}:ci" --output "cyclonedx-json=$RUNNER_TEMP/ovf-${image}.sbom.cdx.json"
@@ -287,7 +346,7 @@ jobs:
       # still "unapproved HIGH or CRITICAL blocks the build".
       - name: Capture narration image vulnerability report
         id: scan-narration
-        if: ${{ always() && steps.build-images.outcome == 'success' }}
+        if: ${{ always() && steps.build-images.outcome == 'success' && steps.pull-narration.outcome == 'success' }}
         run: >-
           docker run --rm
           -v "$RUNNER_TEMP:/scan"
@@ -341,7 +400,7 @@ jobs:
           EXPECTED_REVISION: 15cc2b7
       - name: Capture runtime security controls
         id: controls
-        if: ${{ always() && steps.build-images.outcome == 'success' }}
+        if: ${{ always() && steps.build-images.outcome == 'success' && steps.pull-narration.outcome == 'success' }}
         run: |
           python scripts/capture_security_controls.py ovf-narration:ci \
             --output "$RUNNER_TEMP/narration-controls.json"

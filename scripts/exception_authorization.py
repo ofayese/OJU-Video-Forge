@@ -58,6 +58,10 @@ SIGNED_FIELDS = (
     "approved_at",
     "expires",
     "findings",
+    # Runtime compensating controls baseline; compared against observed controls
+    # at gate time. Included in the signed content so an attacker cannot alter
+    # the baseline without invalidating the signature.
+    "controls",
 )
 
 LIFECYCLE_STATES = (

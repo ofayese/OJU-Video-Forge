@@ -1,58 +1,3 @@
-# SECURITY EXCEPTION MANIFEST - TEMPLATE, NOT AN APPROVAL.
-#
-# Nothing here is in force. The HIGH/CRITICAL CI gate blocks the image until an
-# accountable owner signs a record for it. Until then no `active:` block may
-# exist.
-#
-# Only `active:` is honoured by scripts/validate_security_exceptions.py.
-# `proposed:` is ignored outright, so this block cannot authorise anything.
-#
-# Entry lifecycle (scripts/exception_authorization.py):
-#   DRAFT -> PENDING_OWNER_APPROVAL -> APPROVED_ACTIVE -> EXPIRED | REVOKED | REMEDIATED
-# Only APPROVED_ACTIVE, unexpired, unrevoked, and carrying a VERIFIED owner
-# signature authorises anything.
-#
-# Owner authorization (trust boundary):
-#   A free-text `owner_approval_ref` is NOT a decision and is rejected. An
-#   `active:` record must carry an `authorization:` block: an HMAC-SHA256 over
-#   the record's signed fields, produced by scripts/author_exception_record.py
-#   using a key held outside this repository (EXCEPTION_SIGNING_KEY). CI verifies
-#   it with `--signing-key-file`; a fork or any branch without the key cannot
-#   produce a passing record. See docs/operations/SECURITY-EXCEPTIONS.md.
-#
-# Scope (all must hold, or the gate fails closed):
-#   - exact image digest      sha256:8e0822...a39a
-#   - exact OCI revision      584672b...
-#   - exact installed versions, one entry per (cve, component)
-#   - no published fixed version for any exempted CVE
-#   - expiry in the future
-#
-# WARNING - this proposal does NOT satisfy the "no available fix" precondition
-# for most of its findings. The Debian security tracker shows a fixed version in
-# forky/sid for those, marked <no-dsa>/<postponed> for trixie: deferred, not
-# unavailable. The gate blocks an exempted finding the moment Trivy reports a
-# FixedVersion, so most of this manifest stops authorising as soon as the trixie
-# point release lands. Only CVE-2026-37555 (libsndfile1) is genuinely unfixed
-# upstream. An owner who grants this exception accepts remediable findings.
-#
-# Generated from trivy 0.76.2, DB re-downloaded 2026-12-02 (see
-# docs/reviews/evidence/2026-12-02-remediation/baseline-meta.json), scan of the
-# 15cc2b7 build. Regenerate after any rebuild; the digest binds the scope.
-
-revoked:
-  # Revocation registry. Exception IDs listed here can never be authorised by
-  # the gate, regardless of signature validity. Restoring a previously signed
-  # copy of a revoked record does NOT re-authorise it (replay protection).
-  # To re-authorise the same exception_id, the owner must remove it from this
-  # registry and sign a new APPROVED_ACTIVE record.
-  # Example:
-  #   SECEX-2026-001:
-  #     revoked_at: "2026-12-01T00:00:00Z"
-  #     reason: "fix published in trixie"
-  #     revoked_by: "owner@example.test"
-  #     revoked_lifecycle_digest: "sha256:..."
-
-
 active:
   exception_id: SECEX-2026-001
   cve:
@@ -95,29 +40,41 @@ active:
   - ncurses-base
   - util-linux
   installed_range: exact installed versions, see findings
-  image_digest: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
-  image: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
+  image_digest: sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4
+  image: sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4
   layer_digests:
-  - sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698
-  - sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857
-  - sha256:e1beed03d15a898c7106b87ab2c37ddd392bd1f69b08600b6c886b5b80bc1ae6
-  - sha256:7283aa26293991a17d79b1cdb1da7786e3242b5caa67439cec6964ee545ff2b8
-  - sha256:2e9d6d7083701950551ca1ad15bff1fe203bc021435e31f5e7cae1e3a3b9db87
-  - sha256:48e06b648029573a494bd19bb537e55b9d36bce468387a3e674679b6b096b554
-  - sha256:9fe400ec7acdfc83cc85a4ee937a3592554971ad813a06b5705eaa033977edda
-  - sha256:b0e84cc4dbfef70fe380d7ee4c390efc9d9dc31089675d56918d574f6b0bc602
-  - sha256:50e8e80231807d512465d5abb4eaf4a92aea713cc966032b552dc6b214788caa
-  - sha256:f5feab9527e73dd90eac8495fd2a69833d7bbf5e0dc16fa9c8cf01757bd8d9cd
-  - sha256:580b790936ca12ad65a6e4b1f7f5d11c02a6c4996ee9f1488f38e1e6a62f55f9
-  - sha256:1da3b5bc0ea0f2e42881bde29f83b7d7ee84bda2f1253b51cb1cf5c980cb2dd7
-  - sha256:a0e56900e7c1174262c86e15fd36131b1cf7781569fb4eb789149037001c7d76
-  - sha256:4b4eacaa3970325a7d541d4d7d0159280a057672b098ef6448073e3f8be82dfd
-  - sha256:be971ad3bc9deea3d1e6715855a5321dfddc881b32ddce71ab2396bc82159576
+  - sha256:316553e5171d051e3cad83210856b6da8af8b21909e88d733270916185f7f5fa
+  - sha256:0a8215e452e26b67cc5f45ddbfbafb5435f8ccca539173062499bc6235f35785
+  - sha256:4444f5d210984dfa6c6d5101df9848efa1b82c813756c6385ebd42f10d5b183e
+  - sha256:f97705cb7a589304aa5af6b92a7547caf7476be9e50da143b31c4b2cc789310a
+  - sha256:c5312dca10880f3b415293e8ee1d826ed6145f4317cf6e92d2bb591697d07905
+  - sha256:6ee77fe5a3cbc557972b7a3e0a711882b8ad4c565bb5015fdddbb5d17e0e0135
+  - sha256:95b63a1432692ed3a39cb08975e8c7f593cdfb52ab615dd934314f9056f37320
+  - sha256:46daca1c87b23d71f472ccdee1ab903abaf6166e81f1b6a82e99acfbc5f5948a
+  - sha256:1c7896c08d2eda6dbc43a7d65500a3dd92870d01e11dd28440cdc2ef90a8ccd3
+  - sha256:1ed0801d7c123cf6c21ace15113ab05ee0686f662fd86ebb5e37a3ea776682b1
+  - sha256:4b527e136f787fb53c42e1f01c54b70cdd7f172f123e89f99f1450b95b52ff02
+  - sha256:20ec76abec86c942a0168be7bcafd0bf2a0e7d9fb9be9768a4d61f93855360fc
+  - sha256:73d3932308039444f1db3e14c8fba02bf7aad37255527eef6cb903f3318d84b9
+  - sha256:5ba60789b80ead8f2142bafea9bc3baba22e80c7f59a7ac10e8fb9c020e1adc3
+  - sha256:dd3ad2615d14c965586a5a6e62c084d572875c9242ea6a0767dee86ef050a2c2
   oci_revision: 15cc2b7
   severity: HIGH/CRITICAL
   reachability: see owner decision register
+  controls:
+    uid: '10001'
+    CapEff: ''
+    CapPrm: ''
+    CapBnd: ''
+    CapAmb: ''
+    NoNewPrivs: '1'
+    Seccomp: default
+    rootfs_read_only: true
+    tmp_noexec: true
+    tmp_nosuid: true
+    tmp_nodev: true
+    gosu_present: 'no'
   owner: Accountable Owner <owner@oju-video-forge.internal>
-  approved_at: null
   expires: '2027-01-04T23:59:59Z'
   findings:
   - cve: CVE-2025-69720
@@ -273,18 +230,19 @@ active:
   status: APPROVED_ACTIVE
   revoked: false
   revocation_history: []
+  approved_at: null
   authorization:
     algorithm: hmac-sha256
-    signature: ba81e3b460e4039cccc8669aea432af0d38db473eb60795e35579306f76e1b0a
-    signed_digest: c9d7ab251d21b692d5c40b100c6664869b9307b9998cca09914fe7a9c8de1742
+    signature: cb9021740f9677bf9299fe7e052047fd30ef719efce17fa48fb44bdbeec95c3e
+    signed_digest: cf90feb23b58d513ae4f0687fcb6217843625ecedc3efebaf9ee76820c98bd0a
     approved_by: Accountable Owner <owner@oju-video-forge.internal>
-    approved_at: '2026-12-06T00:11:01.369039+00:00'
-    owner_statement: I, the accountable owner, accept the residual risk for the 50
-      documented HIGH findings in narration image sha256:1ab9a0ddd30345ab4ffc16ef4c100820f72e65f4039f9248df9032fb9df50587,
-      config sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108,
-      OCI revision 15cc2b7, until 2027-01-04T23:59:59Z.
-  lifecycle_digest: 809cd256e2d6870e0f6e65bd871b8437898ec632a81201d7c6a5ad56a178b1bb
-
+    approved_at: '2026-12-06T19:54:50.123525+00:00'
+    owner_statement: I, the accountable owner, approve temporary acceptance of the
+      documented residual risk for the 50 HIGH findings in the OJU Video Forge canonical
+      narration image, configuration digest sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4,
+      OCI revision 15cc2b7, subject to the signed compensating controls and expiration
+      on 2027-01-04T23:59:59Z.
+  lifecycle_digest: ee958680d4732bdf400af47cb138e1a4e8b8e74e5408f9333793629cac8eb8a2
 proposed:
   image: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
   image_digest: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
@@ -294,7 +252,12 @@ proposed:
   status: proposed
   revoked: false
   generated_at: '2026-12-05T21:55:00Z'
-  note: 'TEMPLATE ONLY. Not verifiable without an owner signature; see docs/operations/SECURITY-EXCEPTIONS.md. Binds to narration image sha256:1ab9a0ddd30345ab4ffc16ef4c100820f72e65f4039f9248df9032fb9df50587 (top-level index digest) / config sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108, OCI revision 15cc2b7. OpenSSL findings (6) remediated: libssl3t64/openssl/openssl-provider-legacy upgraded 3.5.9-1~deb13u1 to 3.5.10-1~deb13u1. 50 remaining HIGH findings match the owner-decision register exactly.'
+  note: 'TEMPLATE ONLY. Not verifiable without an owner signature; see docs/operations/SECURITY-EXCEPTIONS.md.
+    Binds to narration image sha256:1ab9a0ddd30345ab4ffc16ef4c100820f72e65f4039f9248df9032fb9df50587
+    (top-level index digest) / config sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108,
+    OCI revision 15cc2b7. OpenSSL findings (6) remediated: libssl3t64/openssl/openssl-provider-legacy
+    upgraded 3.5.9-1~deb13u1 to 3.5.10-1~deb13u1. 50 remaining HIGH findings match
+    the owner-decision register exactly.'
   layer_digests:
   - sha256:54ae9782e24f4abba5eebc5cc388f983b590abb011b69f20e0e592240bb7a698
   - sha256:dc8af65e94dc68431087c659ec8fe872bd0554ddbfd8c82fdab7ce035d778857

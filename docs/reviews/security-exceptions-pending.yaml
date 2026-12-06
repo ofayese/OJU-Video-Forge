@@ -1,0 +1,220 @@
+draft:
+  exception_id: SECEX-2026-001
+  cve:
+  - CVE-2025-69720
+  - CVE-2026-113351
+  - CVE-2026-115506
+  - CVE-2026-117610
+  - CVE-2026-118370
+  - CVE-2026-119373
+  - CVE-2026-119374
+  - CVE-2026-119379
+  - CVE-2026-137992
+  - CVE-2026-16742
+  - CVE-2026-37555
+  - CVE-2026-54369
+  - CVE-2026-76642
+  - CVE-2026-78408
+  - CVE-2026-78409
+  - CVE-2026-78410
+  - CVE-2026-88806
+  package:
+  - bsdutils
+  - libacl1
+  - libblkid1
+  - libexpat1
+  - liblastlog2-2
+  - libmount1
+  - libncursesw6
+  - libsmartcols1
+  - libsndfile1
+  - libsqlite3-0
+  - libsystemd0
+  - libtinfo6
+  - libudev1
+  - libuuid1
+  - libx11-6
+  - libx11-data
+  - libx11-xcb1
+  - mount
+  - ncurses-base
+  - util-linux
+  installed_range: exact installed versions, see findings
+  image_digest: sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4
+  image: sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4
+  layer_digests:
+  - sha256:316553e5171d051e3cad83210856b6da8af8b21909e88d733270916185f7f5fa
+  - sha256:0a8215e452e26b67cc5f45ddbfbafb5435f8ccca539173062499bc6235f35785
+  - sha256:4444f5d210984dfa6c6d5101df9848efa1b82c813756c6385ebd42f10d5b183e
+  - sha256:f97705cb7a589304aa5af6b92a7547caf7476be9e50da143b31c4b2cc789310a
+  - sha256:c5312dca10880f3b415293e8ee1d826ed6145f4317cf6e92d2bb591697d07905
+  - sha256:6ee77fe5a3cbc557972b7a3e0a711882b8ad4c565bb5015fdddbb5d17e0e0135
+  - sha256:95b63a1432692ed3a39cb08975e8c7f593cdfb52ab615dd934314f9056f37320
+  - sha256:46daca1c87b23d71f472ccdee1ab903abaf6166e81f1b6a82e99acfbc5f5948a
+  - sha256:1c7896c08d2eda6dbc43a7d65500a3dd92870d01e11dd28440cdc2ef90a8ccd3
+  - sha256:1ed0801d7c123cf6c21ace15113ab05ee0686f662fd86ebb5e37a3ea776682b1
+  - sha256:4b527e136f787fb53c42e1f01c54b70cdd7f172f123e89f99f1450b95b52ff02
+  - sha256:20ec76abec86c942a0168be7bcafd0bf2a0e7d9fb9be9768a4d61f93855360fc
+  - sha256:73d3932308039444f1db3e14c8fba02bf7aad37255527eef6cb903f3318d84b9
+  - sha256:5ba60789b80ead8f2142bafea9bc3baba22e80c7f59a7ac10e8fb9c020e1adc3
+  - sha256:dd3ad2615d14c965586a5a6e62c084d572875c9242ea6a0767dee86ef050a2c2
+  oci_revision: 15cc2b7
+  severity: HIGH/CRITICAL
+  reachability: see owner decision register
+  owner: Accountable Owner <owner@oju-video-forge.internal>
+  approved_at: null
+  expires: '2027-01-04T23:59:59Z'
+  findings:
+  - cve: CVE-2025-69720
+    component: libncursesw6
+    installed: 6.5+20250216-2
+  - cve: CVE-2025-69720
+    component: libtinfo6
+    installed: 6.5+20250216-2
+  - cve: CVE-2025-69720
+    component: ncurses-base
+    installed: 6.5+20250216-2
+  - cve: CVE-2026-113351
+    component: libexpat1
+    installed: 2.9.0-1~deb13u1
+  - cve: CVE-2026-115506
+    component: libexpat1
+    installed: 2.9.0-1~deb13u1
+  - cve: CVE-2026-117610
+    component: libexpat1
+    installed: 2.9.0-1~deb13u1
+  - cve: CVE-2026-118370
+    component: libexpat1
+    installed: 2.9.0-1~deb13u1
+  - cve: CVE-2026-119373
+    component: libsqlite3-0
+    installed: 3.46.1-7+deb13u2
+  - cve: CVE-2026-119374
+    component: libsqlite3-0
+    installed: 3.46.1-7+deb13u2
+  - cve: CVE-2026-119379
+    component: libsqlite3-0
+    installed: 3.46.1-7+deb13u2
+  - cve: CVE-2026-137992
+    component: libexpat1
+    installed: 2.9.0-1~deb13u1
+  - cve: CVE-2026-16742
+    component: libsystemd0
+    installed: 257.13-1~deb13u1
+  - cve: CVE-2026-16742
+    component: libudev1
+    installed: 257.13-1~deb13u1
+  - cve: CVE-2026-37555
+    component: libsndfile1
+    installed: 1.2.2-2+deb13u1
+  - cve: CVE-2026-54369
+    component: libacl1
+    installed: 2.3.2-2+b1
+  - cve: CVE-2026-76642
+    component: bsdutils
+    installed: 1:2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: libblkid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: liblastlog2-2
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: libmount1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: libsmartcols1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: libuuid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: mount
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-76642
+    component: util-linux
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: bsdutils
+    installed: 1:2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: libblkid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: liblastlog2-2
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: libmount1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: libsmartcols1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: libuuid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: mount
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78408
+    component: util-linux
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: bsdutils
+    installed: 1:2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: libblkid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: liblastlog2-2
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: libmount1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: libsmartcols1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: libuuid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: mount
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78409
+    component: util-linux
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: bsdutils
+    installed: 1:2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: libblkid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: liblastlog2-2
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: libmount1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: libsmartcols1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: libuuid1
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: mount
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-78410
+    component: util-linux
+    installed: 2.41.5-0+deb13u1
+  - cve: CVE-2026-88806
+    component: libx11-6
+    installed: 2:1.8.12-1
+  - cve: CVE-2026-88806
+    component: libx11-data
+    installed: 2:1.8.12-1
+  - cve: CVE-2026-88806
+    component: libx11-xcb1
+    installed: 2:1.8.12-1
+  status: DRAFT
+  revoked: false
+  revocation_history: []
