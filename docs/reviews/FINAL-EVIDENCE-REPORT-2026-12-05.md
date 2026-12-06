@@ -121,7 +121,9 @@ Open PR count: 1 (#95).
 | Narration gate (expired) | Same with `--now 2027-01-05T00:00:00Z` | 1 | FAIL-CLOSED | `f4cc6fa` |
 
 Not run (require CI/GitHub secrets):
-- CI `secrets-sbom-containers` job on PR #95 (pending — requires ghcr.io artifact push)
+- CI `secrets-sbom-containers` job on PR #95 — RAN and FAILED at "Pull immutable narration artifact by digest" step (job 146185766085, run 47682199962). Root cause: immutable artifact not pushed to `ghcr.io/ofayese/oju-video-forge-narration`; the earlier push attempt failed because the token lacked `write:packages` scope. Owner must push the artifact first:
+  `docker tag ovf-narration:canonical ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206`
+  `docker push ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5`
 - Full CI pipeline on `main`
 
 ---
@@ -169,9 +171,15 @@ All 5 commits pushed to `origin/fix/reproducible-narration-image`. PR #95 open a
 
 ## 8. Remaining Owner Action
 
-1. **Push immutable artifact to ghcr.io** — `docker push ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206` (requires `write:packages` scope; CI pulls by manifest digest `sha256:ce5b511a...`)
-2. **Review and merge PR #95** — after all CI checks pass (requires owner review authorization)
-3. **Production deployment** — NO-GO until separately authorized by the owner
+1. **Push immutable artifact to ghcr.io** — requires `write:packages` scope (earlier attempt failed):
+   ```
+   docker tag ovf-narration:canonical ghcr.io/ofayese/oju-video-forge-narration:canonical-20261206
+   docker push ghcr.io/ofayese/oju-video-forge-narration@sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5
+   ```
+   CI pulls by manifest digest `sha256:ce5b511a...` and verifies config digest `sha256:b3b2cbd8...`.
+2. **Re-run CI `secrets-sbom-containers`** on PR #95 after the artifact push.
+3. **Review and merge PR #95** — after all CI checks pass (requires owner review authorization).
+4. **Production deployment** — NO-GO until separately authorized by the owner.
 
 **Do NOT:** deploy to production — requires separate owner authorization.
 
