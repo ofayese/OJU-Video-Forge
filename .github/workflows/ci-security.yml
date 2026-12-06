@@ -261,11 +261,9 @@ jobs:
           NARRATION_MANIFEST_DIGEST="sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5"
           NARRATION_EXPECTED_CONFIG="sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4"
           NARRATION_DOCKERFILE="services/narration/Dockerfile"
-          PULLED=0
           if docker pull "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}"; then
             docker tag "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}" ovf-narration:ci
             docker save ovf-narration:ci --output "$RUNNER_TEMP/ovf-narration.tar"
-            PULLED=1
           else
             echo "INFO: GHCR pull unavailable; falling back to source build"
             docker build --pull --tag ovf-narration:ci \
