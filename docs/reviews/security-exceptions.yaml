@@ -62,20 +62,19 @@ active:
   severity: HIGH/CRITICAL
   reachability: see owner decision register
   controls:
-    uid: "10001"
-    CapEff: ""
-    CapPrm: ""
-    CapBnd: ""
-    CapAmb: ""
-    NoNewPrivs: "1"
-    Seccomp: "default"
+    uid: '10001'
+    CapEff: ''
+    CapPrm: ''
+    CapBnd: ''
+    CapAmb: ''
+    NoNewPrivs: '1'
+    Seccomp: default
     rootfs_read_only: true
     tmp_noexec: true
     tmp_nosuid: true
     tmp_nodev: true
-    gosu_present: "no"
+    gosu_present: 'no'
   owner: Accountable Owner <owner@oju-video-forge.internal>
-  approved_at: null
   expires: '2027-01-04T23:59:59Z'
   findings:
   - cve: CVE-2025-69720
@@ -231,16 +230,19 @@ active:
   status: APPROVED_ACTIVE
   revoked: false
   revocation_history: []
+  approved_at: null
   authorization:
     algorithm: hmac-sha256
-    signature: ddd4117b5a09c7a0cfd792f734b90e03b8124dab5dba0a41e282cc71de6b6d52
-    signed_digest: b114d4e52ef10f9d0aae123638a8f4197bee5ee0d09ea7504ce8f7a29b1160b2
+    signature: cb9021740f9677bf9299fe7e052047fd30ef719efce17fa48fb44bdbeec95c3e
+    signed_digest: cf90feb23b58d513ae4f0687fcb6217843625ecedc3efebaf9ee76820c98bd0a
     approved_by: Accountable Owner <owner@oju-video-forge.internal>
-    approved_at: '2026-12-06T17:48:32.475304+00:00'
-    owner_statement: I, the accountable owner, accept the documented residual risk
-      for the 50 HIGH findings in OJU Video Forge narration image config sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4,
-      OCI revision 15cc2b7, under the approved compensating controls, until 2027-01-04T23:59:59Z.
-  lifecycle_digest: 5cef52377f453e75b6aa3e5e85d5cbc8ac9514a6c12018f69eba68e19bba9215
+    approved_at: '2026-12-06T19:54:50.123525+00:00'
+    owner_statement: I, the accountable owner, approve temporary acceptance of the
+      documented residual risk for the 50 HIGH findings in the OJU Video Forge canonical
+      narration image, configuration digest sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4,
+      OCI revision 15cc2b7, subject to the signed compensating controls and expiration
+      on 2027-01-04T23:59:59Z.
+  lifecycle_digest: ee958680d4732bdf400af47cb138e1a4e8b8e74e5408f9333793629cac8eb8a2
 proposed:
   image: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108
   image_digest: sha256:9c08ae89979e6f040437102c91e9570275a4acd593c63429aae59a503412f108

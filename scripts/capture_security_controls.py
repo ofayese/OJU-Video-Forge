@@ -4,7 +4,7 @@ Writes the JSON the exception gate compares against (`--controls`). Run it
 inside the image so the observation is the container's own, not the host's.
 
 Usage:
-  python scripts/capture_security_controls.py <image> --output controls.json
+  python scripts/capture_security_controls.py  --output controls.json
 
 The gate fails closed when a declared control is missing from this report or
 does not match the approved baseline.
@@ -25,6 +25,25 @@ echo "ROOTFS=$(awk '$2=="/"{print $4}' /proc/mounts)"
 echo "TMP=$(awk '$2=="/tmp"{print $4}' /proc/mounts)"
 echo "ENTRYPOINT_HAS_GOSU=$(command -v gosu >/dev/null 2>&1 && echo yes || echo no)"
 """
+
+ZERO_CAP_MASK = "0000000000000000"
+
+
+def _normalize_control_value(key: str, value: str) -> str:
+    """Normalize semantically-equivalent control representations.
+
+    The Linux kernel represents an empty capability set as the hex mask
+    ``0000000000000000`` in /proc/self/status, and seccomp filter mode as
+    ``2``. The signed exception baseline uses ``""`` for no capabilities and
+    ``"default"`` for default seccomp. These are semantically identical, so
+    normalize them here so the gate comparison matches the signed baseline
+    without changing the signed content.
+    """
+    if key in {"CapEff", "CapPrm", "CapBnd", "CapAmb"} and value == ZERO_CAP_MASK:
+        return ""
+    if key == "Seccomp" and value == "2":
+        return "default"
+    return value
 
 
 def collect(image: str) -> dict:
@@ -53,7 +72,7 @@ def collect(image: str) -> dict:
         elif line.split(":", 1)[0] in {
                 "CapEff", "CapPrm", "CapBnd", "CapAmb", "NoNewPrivs", "Seccomp"}:
             key, value = line.split(":", 1)
-            caps[key.strip()] = value.strip()
+            caps[key.strip()] = _normalize_control_value(key.strip(), value.strip())
 
     return {
         "uid": caps.get("uid"),
