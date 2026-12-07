@@ -28,6 +28,7 @@ frontend/coverage/
 # Desktop app: staged renderer copy and build output are generated, not source.
 desktop/electron/renderer/
 desktop/electron/release/
+desktop/electron/release*/
 desktop/electron/dist/
 *.log
 *.tmp
