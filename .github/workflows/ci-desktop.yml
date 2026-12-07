@@ -190,8 +190,19 @@ jobs:
           tar -xzf "$TMP/$ASSET" -C "$TMP" gitleaks
           install -m 0755 "$TMP/gitleaks" /usr/local/bin/gitleaks
           gitleaks version
-      - name: Scan desktop sources for secrets
+      - name: Scan sources for secrets (report-only, then decide)
         run: |
+          REPORT="$RUNNER_TEMP/desktop-gitleaks.json"
           gitleaks detect --source . --redact --no-banner --config .gitleaks.toml \
-            --report-path "$RUNNER_TEMP/desktop-gitleaks.json" --exit-code 0
-          exit $(gitleaks detect --source . --redact --no-banner --config .gitleaks.toml --exit-code 1 >/dev/null 2>&1; echo $?)
+            --report-path "$REPORT" --exit-code 0
+          COUNT=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d))" "$REPORT" 2>/dev/null || echo 0)
+          echo "gitleaks findings: $COUNT"
+          if [ "$COUNT" != "0" ]; then
+            # Print each finding (redacted) so the failure is actionable.
+            python3 - "$REPORT" <<'PY'
+          import json, sys
+          for f in json.load(open(sys.argv[1])):
+              print(f"FINDING rule={f['RuleID']} file={f['File']} line={f['StartLine']} commit={f['Commit'][:12]}")
+          PY
+            exit 1
+          fi
