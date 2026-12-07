@@ -50,6 +50,56 @@ function isInternalNavigation(url) {
   }
 }
 
+/**
+ * Header names stripped from backend-bound proxied requests. These identify
+ * the hop (renderer -> main -> backend), not the end-to-end request, and must
+ * never be forwarded: forwarding Host would misroute the backend request and
+ * forwarding connection-scoped headers lets a renderer smuggle proxy state.
+ */
+const HOP_BY_HOP_HEADERS = new Set([
+  'host', 'connection', 'keep-alive', 'proxy-authenticate',
+  'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade',
+]);
+
+/**
+ * Headers stripped from backend responses before they reach the renderer.
+ * The renderer origin is ovf://app; the backend must not be able to set
+ * document-level security policy for it, attach cookies, expose links, or
+ * force a download through an injected content-disposition/attachment that
+ * the desktop app did not initiate itself.
+ */
+const STRIPPED_RESPONSE_HEADERS = new Set([
+  'content-security-policy', 'content-security-policy-report-only',
+  'set-cookie', 'clear-site-data', 'link', 'public-key-pins',
+  'public-key-pins-report-only', 'cross-origin-opener-policy',
+  'cross-origin-embedder-policy', 'cross-origin-resource-policy',
+]);
+
+function filterRequestHeaders(headers) {
+  const filtered = {};
+  for (const [name, value] of Object.entries(headers || {})) {
+    const lower = name.toLowerCase();
+    if (HOP_BY_HOP_HEADERS.has(lower)) continue;
+    // Prevent header-injection via folded values in forwarded metadata.
+    filtered[name] = String(value).replace(/[\r\n\0]/g, ' ');
+  }
+  return filtered;
+}
+
+function filterResponseHeaders(headers) {
+  const filtered = {};
+  for (const [name, value] of Object.entries(headers || {})) {
+    if (STRIPPED_RESPONSE_HEADERS.has(name.toLowerCase())) continue;
+    filtered[name] = Array.isArray(value)
+      ? value.map((item) => String(item).replace(/[\r\n\0]/g, ' '))
+      : String(value).replace(/[\r\n\0]/g, ' ');
+  }
+  return filtered;
+}
+
+/** The maximum body size the desktop proxy will upload to the backend. */
+const MAX_PROXY_REQUEST_BYTES = 200 * 1024 * 1024; // 200 MB (media uploads)
+
 /** Only http(s) external URLs may be handed to the OS browser. */
 function isSafeExternalUrl(url) {
   try {
@@ -104,6 +154,11 @@ module.exports = {
   buildContentSecurityPolicy,
   isInternalNavigation,
   isSafeExternalUrl,
+  HOP_BY_HOP_HEADERS,
+  STRIPPED_RESPONSE_HEADERS,
+  filterRequestHeaders,
+  filterResponseHeaders,
+  MAX_PROXY_REQUEST_BYTES,
   IPC_CHANNELS,
   INVOKE_CHANNELS,
   isAllowedInvokeChannel,

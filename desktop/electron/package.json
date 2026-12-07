@@ -54,8 +54,10 @@
       ],
       "icon": "assets/icon.ico",
       "artifactName": "${productName}-${version}-setup.${ext}",
+      "publish": null,
       "signtoolOptions": {
-        "publisherName": "OJU Video Forge"
+        "publisherName": "OJU Video Forge",
+        "sign": "scripts/sign-if-configured.js"
       }
     },
     "nsis": {
@@ -75,6 +77,10 @@
     }
   },
   "allowScripts": {
-    "electron@33.4.11": true
+    "electron@33.4.11": true,
+    "electron-winstaller@5.4.0": true
+  },
+  "overrides": {
+    "tar": "8.1.4"
   }
 }

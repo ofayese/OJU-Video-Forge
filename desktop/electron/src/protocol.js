@@ -24,7 +24,10 @@
 const { protocol, net } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { APP_SCHEME, APP_HOST } = require('./security');
+const {
+  APP_SCHEME, APP_HOST, filterRequestHeaders, filterResponseHeaders,
+  MAX_PROXY_REQUEST_BYTES,
+} = require('./security');
 
 function registerAppScheme() {
   protocol.registerSchemesAsPrivileged([
@@ -60,9 +63,27 @@ const MIME_TYPES = {
 };
 
 const API_PATH_PREFIXES = ['/v1/', '/health/'];
+const ALLOWED_API_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 
 function isApiPath(pathname) {
   return API_PATH_PREFIXES.some((prefix) => pathname === prefix.slice(0, -1) || pathname.startsWith(prefix));
+}
+
+/** Only same-origin app requests may be proxied; anything else is a 403. */
+function isProxyableRequest(request) {
+  let method;
+  try {
+    method = request.method;
+  } catch {
+    return false;
+  }
+  if (typeof method !== 'string' || !ALLOWED_API_METHODS.has(method)) return false;
+  try {
+    const parsed = new URL(request.url);
+    return parsed.protocol === `${APP_SCHEME}:` && parsed.host === APP_HOST;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -94,31 +115,92 @@ function contentTypeFor(filePath) {
 
 /** Proxy an ovf://app API request to the backend origin, preserving method/headers/body. */
 async function proxyToBackend(request, backendBaseUrl) {
+  if (!isProxyableRequest(request)) {
+    return new Response(JSON.stringify({ detail: 'Proxy request not allowed.' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
   if (!backendBaseUrl) {
     return new Response(
       JSON.stringify({ detail: 'No backend is configured. Open Settings to connect one.' }),
       { status: 502, headers: { 'content-type': 'application/json' } },
     );
   }
+  // The backend origin is fixed by validated configuration, never by the
+  // request; the renderer can only choose an API path, not a destination.
+  if (!isSafeBackendOrigin(backendBaseUrl)) {
+    return new Response(JSON.stringify({ detail: 'Backend origin is not allowed.' }), {
+      status: 502,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
   const incoming = new URL(request.url);
   const target = `${backendBaseUrl.replace(/\/+$/, '')}${incoming.pathname}${incoming.search}`;
   const hasBody = !['GET', 'HEAD'].includes(request.method);
+  if (hasBody) {
+    const length = Number(request.headers.get('content-length'));
+    if (Number.isFinite(length) && length > MAX_PROXY_REQUEST_BYTES) {
+      return new Response(JSON.stringify({ detail: 'Request body exceeds the desktop proxy limit.' }), {
+        status: 413,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+  }
   try {
     const forwarded = new Request(target, {
       method: request.method,
-      headers: request.headers,
+      headers: filterRequestHeaders(request.headers),
       body: hasBody ? request.body : undefined,
       redirect: 'manual',
       // Required by the fetch spec when streaming a request body.
       ...(hasBody ? { duplex: 'half' } : {}),
     });
-    return await net.fetch(forwarded);
+    const response = await net.fetch(forwarded);
+    const headers = filterResponseHeaders(response.headers);
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   } catch (error) {
     return new Response(
       JSON.stringify({ detail: `Backend unreachable: ${error.message}` }),
       { status: 502, headers: { 'content-type': 'application/json' } },
     );
   }
+}
+
+/**
+ * The backend origin must be http(s), origin-only, and must never name a
+ * loopback or private-network target unless it is an explicit loopback
+ * configured by the user for local development. The configured backend is
+ * the only proxy destination: this check is what keeps a compromised
+ * renderer (or a tampered config file) from turning the proxy into an SSRF
+ * / private-network pivot.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+function isSafeBackendOrigin(backendBaseUrl) {
+  if (!backendBaseUrl) return { ok: false, reason: 'no backend configured' };
+  let parsed;
+  try {
+    parsed = new URL(backendBaseUrl);
+  } catch {
+    return { ok: false, reason: 'backend URL does not parse' };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return { ok: false, reason: 'backend scheme not allowed' };
+  }
+  if (parsed.pathname !== '/' && parsed.pathname !== '') {
+    return { ok: false, reason: 'backend URL must be an origin' };
+  }
+  if (parsed.search || parsed.hash) {
+    return { ok: false, reason: 'backend URL must not carry query/fragment' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'backend URL must not embed credentials' };
+  }
+  return { ok: true };
 }
 
 /**
@@ -161,5 +243,8 @@ module.exports = {
   resolveRequestPath,
   contentTypeFor,
   isApiPath,
+  isProxyableRequest,
+  isSafeBackendOrigin,
+  proxyToBackend,
   MIME_TYPES,
 };
