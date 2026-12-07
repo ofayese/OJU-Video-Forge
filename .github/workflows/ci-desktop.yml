@@ -1,0 +1,68 @@
+name: Desktop CI
+
+"on":
+  pull_request:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "frontend/**"
+      - ".github/workflows/ci-desktop.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "frontend/**"
+      - ".github/workflows/ci-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: desktop / node-26
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop/electron
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.12.1"
+          cache: npm
+          cache-dependency-path: desktop/electron/package-lock.json
+      - name: Install from committed lockfile
+        run: npm ci
+      - name: Validate icons (structure + required resolutions)
+        run: node --test test/icons.test.js
+      - name: Unit tests (config, backend, security, protocol, store, ipc, menu)
+        run: npm test
+      - name: Stage renderer (requires the frontend production build)
+        run: |
+          cd ../../frontend && npm ci && npm run build
+          cd ../desktop/electron && npm run stage
+      - name: Package Windows installer (NSIS, x64)
+        run: npx electron-builder --win nsis --x64
+      - name: Collect installer artifact
+        run: |
+          mkdir -p dist-artifacts
+          find release -maxdepth 1 -name '*.exe' -exec cp {} dist-artifacts/ \;
+      - name: Installer SHA-256
+        run: |
+          for f in dist-artifacts/*.exe; do
+            sha256sum "$f" | tee sha256.txt
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oju-video-forge-desktop-installer
+          path: |
+            desktop/electron/dist-artifacts/*.exe
+            desktop/electron/sha256.txt
+          if-no-files-found: error
+          retention-days: 14
