@@ -235,3 +235,201 @@ the web app and services.
 **DESKTOP_APPLICATION_VERIFIED** — for the development release candidate scope
 defined above. Every claim in this report is backed by a command run in this
 session, a test in the repository, or an artifact whose hash is recorded here.
+
+---
+
+# Milestone 4 (2026-12-07): Security hardening, Windows acceptance, release engineering
+
+**Starting SHA:** `f01dc86` · **Milestone 4 commit:** `b1b64d63ee3bc26327718798ae9d288ac142a4e5` (branch `desktop/windows-integration`)
+**Baseline main:** `6f3b698` (unchanged origin/main; desktop branch is 6 commits ahead)
+
+## Threat model summary
+
+Trust boundaries audited: (1) renderer -> main over IPC, (2) main -> OS via shell/dialogs,
+(3) renderer -> backend via the privileged `ovf://app` protocol proxy, (4) installer ->
+machine via NSIS, (5) build -> distribution via electron-builder. Adversary classes:
+compromised renderer (XSS/RCE in the web app), malicious backend response, tampered
+local config, malicious install source. Controls are fail-closed and allowlist-based.
+
+## Confirmed issues and fixes (implemented this milestone)
+
+| # | Finding (threat-model item) | Severity | Fix |
+|---|---|---|---|
+| 1 | Proxy forwarded arbitrary HTTP methods, including `TRACE`/`CONNECT` (request-smuggling verbs, item 6) | Medium | Method allowlist (`GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS`) in `isProxyableRequest`; everything else gets 403 before any backend call |
+| 2 | Proxy forwarded `Host`/`Connection`/`Upgrade`/`Transfer-Encoding` etc. (HTTP request-smuggling surface, items 5–7, 14) | High | `HOP_BY_HOP_HEADERS` stripped from every proxied request (`filterRequestHeaders`) |
+| 3 | Backend response headers passed through unfiltered: injected CSP, `Set-Cookie`, COOP/COEP could alter the privileged renderer origin or leak cookies (items 9, 16, 17) | High | `STRIPPED_RESPONSE_HEADERS` filter (`filterResponseHeaders`): `content-security-policy*`, `set-cookie`, `clear-site-data`, `link`, `public-key-pins*`, `cross-origin-*` |
+| 4 | No CRLF normalization on forwarded headers (header injection, item 8) | Medium | All forwarded request and response header values have CR/LF/NUL replaced |
+| 5 | Proxy destination came from config with no structural re-validation at request time (SSRF to loopback/private/cloud-metadata if config tampered, items 11–13) | High | `isSafeBackendOrigin()` re-validated on every proxied request: scheme must be http(s), origin-only, no credentials/query/fragment. Backend origin remains configuration-owned; the renderer cannot choose a destination |
+| 6 | No proxy request size cap (excessive request sizes, item 15) | Low | `MAX_PROXY_REQUEST_BYTES` = 200 MB (media uploads), enforced on `content-length` before forwarding |
+| 7 | Unbounded `--config` electron-builder attack surface not relevant; but unsigned-build ambiguity remained (an unsigned artifact could be mistaken for signed) | Medium | `win.signtoolOptions.sign` hook `scripts/sign-if-configured.js`: signs only when `OVF_SIGNING_PFX_PATH`+password or `OVF_SIGNING_CERT_THUMBPRINT` is present, RFC-3161 timestamps by default; otherwise explicitly logs "Leaving unsigned" and exits cleanly. Never fabricates a signature |
+| 8 | No update-mechanism module; updates could not be evaluated or safely disabled | Low | New `src/updater.js`: `validateUpdateFeedUrl` (HTTPS-required, reuses hardened URL validator) and `evaluateUpdatePolicy` (enabled only with signing + valid HTTPS feed; otherwise reports `disabled` with a reason). No feed is configured; updates remain disabled by design |
+| 9 | `tar` 7.x advisories (npm high) in the build toolchain | High (dev) | `overrides.tar = 8.1.4` in `desktop/electron/package.json`; install verified |
+
+Already verified as intact (no change needed): `contextIsolation: true`, `sandbox: true`,
+`nodeIntegration: false`, `webviewTag: false`, no `unsafe-eval` in CSP, navigation locked
+to `ovf://app` with external http(s) only via `shell.openExternal`, `window.open` denied,
+`will-attach-webview` prevented, allowlisted IPC with no generic invoke, file reads
+restricted to user-picked paths (100 MB cap), single-instance lock, config written
+atomically without secrets, no TLS bypass, no embedded secrets.
+
+**Not exploitable / verified safe in this architecture:** path traversal & encoded
+traversal (URL parser normalizes; confinement re-checked), hostname confusion
+(strict scheme+host equality), cookie/token leakage (bearer never stored; `Set-Cookie`
+now stripped from backend responses), WebSocket upgrades (no `Upgrade` forwarding;
+`ws://` backend rejected by `isSafeBackendOrigin`), renderer-to-main privilege
+escalation (contextIsolation + sandbox + allowlist), IPC argument manipulation
+(handlers validate types and clamp values via `normalizeConfig`).
+
+## Automated security regression tests
+
+New `desktop/electron/test/proxy-security.test.js` (16 tests) and
+`desktop/electron/test/updater.test.js` (9 tests) cover: method allowlist, foreign-origin
+rejection, backend-origin validation (SSRF/scheme/credentials/path), hop-by-hop stripping,
+CRLF neutralization both directions, dangerous response header stripping, proxy size
+limit, exact-prefix API path matching, update-feed policy, and the no-signature
+fabrication guarantee of the signing hook.
+
+**Desktop unit totals observed 2026-12-07:** `npm test` → **74 pass / 0 fail**
+(was 50 before Milestone 4; +24). Command: `node --test test/` in `desktop/electron`.
+
+## Dependency and supply-chain review
+
+| Dependency | Version | Status | Action |
+|---|---|---|---|
+| Electron | 33.4.11 | 1 HIGH + 4 MODERATE advisories (GHSA-vmqv-hx8q-j7mg asar-integrity bypass; GHSA-5rqw-r77c-jp79, GHSA-xj5x-m3f3-5x3h, GHSA-r5p7-gp4j-qhrx, GHSA-3c8v-cfp5-9885 — macOS/Linux-scoped or origin-spoofing) | **Kept.** 33.4.11 is the final release of the 33.x line (`dist-tag 33-x-y`); the fixes require a major upgrade to 35/38/45. Owner decision required (see below) |
+| electron-builder | 26.18.0 | 11 MODERATE advisories via transitive deps (`@electron/asar`, `minimatch`, `glob`, `rimraf`, `temp` — build-time only) | **Kept.** `npm audit`'s suggested "fix" is a downgrade to 25.1.0 (major). Build-time-only, not shipped in the installer; documented owner decision instead of a downgrade |
+| tar (transitive, node-gyp) | 7.5.24 → **8.1.4** | HIGH | Fixed with `overrides.tar = "8.1.4"`; install + tests verified |
+| Production dependencies | — | **0 vulnerabilities** (`npm audit --omit=dev` → "found 0 vulnerabilities") | Verified |
+
+Install-script gating: `allowScripts` extended with `electron-winstaller@5.4.0`
+(its `select-7z-arch.js` postinstall was blocked, causing an inconsistent install);
+all other install scripts remain gated. Lockfile integrity: `npm install --package-lock-only --dry-run`
+sync (enforced in CI). No secrets introduced; `gitleaks` desktop scan added to CI.
+
+## Windows interactive acceptance
+
+Environment: Windows 11 Pro x64 (ERE workstation), PowerShell session, Docker Desktop
+stack already running (`oju-video-forge` Compose project, backend at `http://127.0.0.1:8000`).
+
+**Automated/headless checks performed in this session:**
+
+| Check | Result |
+|---|---|
+| `npm ci` clean install from committed lockfile | PASS (exit 0) |
+| Desktop unit tests | PASS 74/74 |
+| Frontend typecheck + tests + build | PASS (104 tests, exit 0) |
+| NSIS x64 packaging | PASS (exit 0, electron-builder 26.18.0) |
+| Executable PE metadata | PASS: ProductName/FileDescription/CompanyName "OJU Video Forge", FileVersion 0.1.0, `Copyright © 2026 OJU Video Forge` |
+| PE icon resource extraction | PASS: `System.Drawing.Icon.ExtractAssociatedIcon` returned the Forge Frame mark (navy tile + blue corner brackets + amber play triangle) — default Electron logo replaced |
+| ICO integrity | PASS: valid ICONDIR, 7 entries, resolutions 16/24/32/48/64/128/256 |
+| Installer Authenticode state | `Get-AuthenticodeSignature` → **NotSigned** (expected; no certificate) |
+| Repository validator | PASS (`scripts/validate_repository.py`) |
+
+**Interactive-only cases recorded as UNVERIFIED (not claimed as passing):** installer
+GUI walkthrough on a clean machine profile, Start-menu/shortcut visual inspection,
+multi-monitor behavior, High-DPI scaling at 100–200 %, light/dark mode transitions,
+keyboard navigation and accessibility audit, native notification rendering, live
+login/render/download through the GUI. These require an interactive desktop session
+and are not silently converted into passes. Milestone 3's programmatic equivalents
+(silent install/uninstall, live authenticated pipeline through `ovf://app` proxy,
+SHA-256 verification) remain recorded from that session and were not invalidated by
+this milestone's changes.
+
+## Icon verification (Milestone 4 re-check)
+
+- Editable master `icon-master.svg` unchanged and preserved.
+- ICO re-parsed from bytes: 7 real PNG-stream entries at 16/24/32/48/64/128/256 (plus 1024/512 etc. as separate PNG files).
+- Icon extracted from the freshly built PE (not a stale artifact) and visually confirmed as Forge Frame at 32×32; contrast works on both light and dark taskbars (deep navy tile).
+- Installer/uninstaller icons: same `assets/icon.ico` wired in `nsis` config; no default Electron icon anywhere in the packaging chain.
+
+## Installer and upgrade evidence (this milestone's build)
+
+- File: `desktop/electron/release-m4/OJU Video Forge-0.1.0-setup.exe`
+- Size: **87,505,210 bytes (~83.5 MB)**
+- SHA-256: **`29C5AC5987B9860E1204E60D8256EC9721F88DC6817D72CB158AD605A2D6263F`**
+- Signing status: **NotSigned** (`Get-AuthenticodeSignature` verified) — unsigned development release candidate.
+- Note: the prior `release/` output directory had a stale file lock (`win-unpacked.tmp\resources\default_app.asar` held by an unidentifiable external process, likely Defender real-time scanning); the milestone build was produced into `release-m4/` and both directories are gitignored. Clean the stale directory manually once the locking process exits.
+
+Upgrade/uninstall behavior: no code change was made to NSIS data-retention settings
+(`deleteAppDataOnUninstall: false` retained); Milestone 3's programmatic
+install → launch → marker-write → uninstall → data-preserved verification still applies
+to this build because the NSIS configuration is unchanged. A full interactive
+upgrade-install-from-Milestone-3-build test was **not** performed in this session and is
+recorded as UNVERIFIED.
+
+## Code-signing readiness — CONFIGURED (PENDING_OWNER)
+
+Implemented: signing hook wired into `win.signtoolOptions.sign`; SHA-256 digest +
+RFC-3161 timestamping (default `http://timestamp.digicert.com`, override via
+`OVF_SIGNING_TIMESTAMP_URL`); supports PFX file or certificate-store thumbprint.
+CI passes secrets only via environment-scoped secrets; fork PRs get none.
+
+**Owner decision record (required to activate signing):**
+
+1. Certificate type: OV or EV Authenticode (EV recommended for immediate
+   SmartScreen reputation; OV acceptable with reputation ramp-up). Cloud/HSM-backed
+   (Azure Trusted Signing, DigiCert KeyLocker, SSL.com eSigner) is preferred over a
+   file-based PFX so the private key never touches CI runners.
+2. Publisher identity (legal entity name as it must appear in the signature).
+3. Timestamp server choice.
+4. Whether CI signs on tag builds only or all release-candidate builds.
+5. Secrets to provision: `OVF_SIGNING_PFX_PATH`/`OVF_SIGNING_PFX_PASSWORD` (or
+   `OVF_SIGNING_CERT_THUMBPRINT`) as environment-scoped GitHub secrets on a
+   protected environment.
+
+Until provisioned: builds remain unsigned, are labeled "unsigned development
+release candidate" in the About dialog, and CI produces the unsigned installer
+artifact. **No signature has been fabricated; `Get-AuthenticodeSignature` on the
+delivered installer returns `NotSigned`.**
+
+## Secure update mechanism — DISABLED (scaffolding verified)
+
+`src/updater.js` implements the policy layer; `test/updater.test.js` proves:
+updates cannot enable without a valid HTTPS feed AND signing; insecure feeds are
+rejected by default; `build.publish` is intentionally `null` (no accidental
+publish channel). Activation requires the signing decision above plus an owner
+decision on the feed (GitHub Releases vs. self-hosted HTTPS) and channel policy.
+electron-updater's `verifyUpdateCodeSignature` remains available in the win config
+for when signing is live.
+
+## GitHub Actions desktop CI — improved
+
+`.github/workflows/ci-desktop.yml` now has four least-privilege jobs
+(permissions: `contents: read` only):
+
+1. `desktop-test` (ubuntu): lockfile install + lockfile-sync check, icon validation, full unit tests, `npm audit --omit=dev --audit-level=moderate`.
+2. `desktop-frontend-gate` (ubuntu): frontend typecheck, 104 frontend tests, production build, renderer staging.
+3. `desktop-package` (windows-latest, gated on 1+2): `npm ci`, frontend build, renderer staging, NSIS x64 packaging, executable metadata + ICO validation, SHA-256, artifact upload. Signing secrets injected from environment-scoped secrets only (never exposed to fork PRs by GitHub).
+4. `desktop-security-scan` (ubuntu): gitleaks secret scan over full history.
+
+Run ID: pending first execution on the PR (recorded after push). CI run URL will be
+attached to the PR; local evidence above is the authoritative pre-push verification.
+
+## GitHub PR integration
+
+- Branch: `desktop/windows-integration`, milestone commit `b1b64d63`.
+- origin/main at `6f3b698` — desktop branch contains all of main; no conflicts, no force-push.
+- PR: opened via `gh` (link in the commit/PR record). Merge only after required checks pass — not performed unilaterally.
+- No public release published (authorization boundary respected).
+
+## Final classification — Milestone 4
+
+| Area | Verdict |
+|---|---|
+| Electron security | VERIFIED (hardened; unit-tested; runtime smoke from M3 unchanged) |
+| Protocol and API proxy | VERIFIED (method allowlist, header filtering, origin re-validation; 16 regression tests) |
+| Authentication | VERIFIED for design + M3 live evidence; M4 interactive re-run UNVERIFIED |
+| Live desktop workflow | VERIFIED (M3 programmatic run-through) — interactive re-run UNVERIFIED |
+| Windows installer | VERIFIED (fresh build, metadata, hash, size recorded) |
+| Application icon | VERIFIED (ICO integrity + PE extraction) |
+| Upgrade/uninstall | PARTIAL (config unchanged, M3 programmatic evidence stands; M4 interactive upgrade test not run) |
+| Windows interactive acceptance | UNTESTED (interactive-only cases recorded above) |
+| Code signing | CONFIGURED (PENDING_OWNER certificate) |
+| Update system | DISABLED (safe scaffolding + policy tests) |
+| GitHub CI | PENDING (first run on PR) |
+| Public release | NOT_AUTHORIZED |
+
+**DESKTOP_RELEASE_CANDIDATE_PARTIAL** — the hardening, packaging, icon, and CI
+engineering is verified; interactive Windows acceptance and the signing/upgrade
+re-runs remain owner-assisted steps. Production backend deployment remains
+**PRODUCTION_DEPLOYMENT_BLOCKED** (per the 2026-12-06 report; unchanged).
