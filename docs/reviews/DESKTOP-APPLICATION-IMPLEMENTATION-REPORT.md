@@ -718,4 +718,34 @@ ruff pass / repository validation pass / production audit 0 vulns.
 
 ## Final classification
 
-See the closure of this section after merge (final main SHA, PR outcome).
+- **Final main SHA: `b9e36979862092722422d2d9da177961246305bf`** (merge of PR #98,
+  `2026-12-07T22:57Z`).
+- PR #97: **closed** (auto-closed on merge of #98, which shipped the same Electron
+  42.11.16 bump). Open PRs after milestone: **0**.
+- PR #98 CI on head `0b38df49…`: **12/12 checks PASS** on the human-pushed branch
+  (the `secrets-sbom-containers` gate ran in full because the token was present).
+- Electron: **42.11.16** (desktop dependency), CI packaging on Electron 42 PASS.
+
+| Area | Verdict |
+|---|---|
+| Electron modernization | VERIFIED (42.11.16; headless real-runtime smoke + packaging) |
+| Desktop tests | 76 passing |
+| Frontend tests | 104 passing |
+| Windows packaging CI | PASS (Electron 42) |
+| Installer | built, `OJU Video Forge-0.1.0-setup.exe`, 111,387,071 B,
+  SHA-256 `F45847C2…FAA33988` |
+| Windows interactive acceptance | UNTESTED (no isolated interactive host available this session) |
+| Code signing | UNSIGNED (owner certificate prerequisite) |
+| Automatic updates | DISABLED |
+| Desktop release verdict | **`DESKTOP_RELEASE_CANDIDATE_PARTIAL`** — Electron 42 modernization, CI,
+  packaging, and security are verified; interactive Windows acceptance was not
+  performed and signing/distribution authorization remain owner steps |
+
+Verdict rationale: `DESKTOP_RELEASE_READY_FOR_OWNER_APPROVAL` requires the full
+verification matrix, and interactive Windows acceptance (fresh install, upgrade,
+uninstall, DPI/theme/dialog behavior) was **not** performed in this session. Per
+the evidence standard, an untested required dimension cannot be upgraded, so the
+classification stays `DESKTOP_RELEASE_CANDIDATE_PARTIAL` until an owner-assisted
+interactive acceptance run is completed.
+
+The production backend remains `PRODUCTION_DEPLOYMENT_BLOCKED` independently.
