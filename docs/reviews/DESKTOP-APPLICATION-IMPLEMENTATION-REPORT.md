@@ -612,9 +612,16 @@ workflows, all on `a3bad9244e4313551ae7b202f515c4ec2602bb2a`:
 
 ## PR #96 final status
 
-Merged into `main` only after all required checks passed on the exact head SHA
-and `mergeStateStatus` was `CLEAN`. Merge commit and final main SHA are recorded
-in the closure execution report returned to the owner.
+**MERGED.** Merged by `ofayese` at 2026-12-07T22:06:33Z after all 12 checks
+passed on head `bc98eb901f9e8f3544f0f704aff61b21bc6d2f3b` with
+`mergeStateStatus: CLEAN`.
+
+- Merge commit / final main SHA: **`0097d6c5577d0e657e0a32f87a816364eb45dabd`**
+- Final main CI on `0097d6c`: Desktop CI SUCCESS, Backend CI SUCCESS,
+  Frontend CI SUCCESS, Security CI SUCCESS, Infrastructure CI SUCCESS.
+- Open pull requests after merge: **0**.
+- No branch protection rules are configured on `main` (API returns 404); no
+  protection was bypassed, and no force-push was performed.
 
 ## Remaining owner actions (unchanged in kind)
 
