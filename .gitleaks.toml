@@ -58,6 +58,31 @@ paths = ['''(?i)(^|.*/)tests/test_acceptance_harness\.py$''']
 regexTarget = "secret"
 regexes = ['''^pw-secret-12345$''']
 
+# The pre-fix secret-scan evidence record (2026-12-02-gitleaks-allowlist)
+# documents what the old scanner found, so it necessarily contains the
+# matched strings themselves. Evidence files must not be rewritten (agent
+# rules: docs/reviews/evidence is immutable), so this path is allowlisted
+# for that one rule only; any other rule still fires there.
+# tests/test_gitleaks_allowlist.py additionally holds a generic-api-key-shaped
+# fixture (`api_token = ...`) and two embedded copies of the GPG_KEY line used
+# to prove the GPG allowlist works; both are inert test data.
+[[allowlists]]
+description = "Allow inert fixtures/evidence strings: pre-fix evidence record and the allowlist regression test."
+targetRules = ["generic-api-key"]
+paths = [
+  '''(?i)(^|.*/)docs/reviews/evidence/2026-12-02-gitleaks-allowlist/secret-scan-before-fix\.json$''',
+  '''(?i)(^|.*/)tests/test_gitleaks_allowlist\.py$''',
+]
+
+# tests/test_narration.py passes a FILENAME through a kwarg named storage_key.
+# generic-api-key matches keyword+value without judging semantics. Scoped to
+# the exact synthetic filename so any real value on that line is reported.
+[[allowlists]]
+description = "Allow the synthetic-media filename passed via the storage_key kwarg in narration tests."
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''storage_key="synthetic\.mp4"''']
+
 # tests/test_gitleaks_allowlist.py is the regression test for THIS file. It has to
 # contain literal, fake secrets (a GitHub-PAT-shaped string and an RSA PRIVATE KEY
 # header) to prove they are still detected. These are inert test fixtures, not
