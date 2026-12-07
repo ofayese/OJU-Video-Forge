@@ -16,6 +16,8 @@ import { AuthenticatedReview, ReviewPanel } from "./ReviewPanel";
 import { NarrationWorkspace } from "./NarrationWorkspace";
 import { ProjectDeliverables } from "./ProjectDeliverables";
 import { ReviewQueue } from "./ReviewQueue";
+import { DesktopChrome } from "../desktop/DesktopChrome";
+import { isDesktop } from "../desktop/bridge";
 
 const ACTIVE = new Set(["queued", "dispatch_pending", "running", "verifying"]);
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
@@ -35,6 +37,7 @@ export function App() {
   const [error, setError] = useState("");
   const currentToken = useRef("");
   const generation = useRef(0);
+  const workspaceMenuAction = useRef<(action: string) => void>(() => undefined);
   function clear(message = "") {
     generation.current++;
     currentToken.current = "";
@@ -69,9 +72,16 @@ export function App() {
     clear();
     try { if (token) await api.logout(token); } catch { /* Local sign-out is unconditional. */ }
   }
+  const handleDesktopMenuAction = (action: string) => {
+    workspaceMenuAction.current(action);
+  };
   return session
-    ? <Workspace key={session.token} {...session} onLogout={() => void logout()} />
+    ? <>
+      {isDesktop() && <DesktopChrome session={session} onMenuAction={handleDesktopMenuAction} />}
+      <Workspace key={session.token} {...session} onLogout={() => void logout()} menuActionRef={workspaceMenuAction} />
+    </>
     : <>
+      {isDesktop() && <DesktopChrome session={undefined} onMenuAction={() => setError("Sign in to use project actions.")} />}
       <LoginScreen error={error} onAuthenticate={authenticate} />
       <details><summary>Local service-token review bridge</summary><ReviewPanel /></details>
     </>;
@@ -121,7 +131,10 @@ export function LoginScreen({ error, onAuthenticate }: {
   </section></main>;
 }
 
-function Workspace({ token, user, onLogout }: { token: string; user: User; onLogout: () => void }) {
+function Workspace({ token, user, onLogout, menuActionRef }: {
+  token: string; user: User; onLogout: () => void;
+  menuActionRef: { current: (action: string) => void };
+}) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState("");
   const [name, setName] = useState("");
@@ -144,10 +157,14 @@ function Workspace({ token, user, onLogout }: { token: string; user: User; onLog
   useEffect(() => { void refresh(); }, [token]);
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    await createProject(name.trim());
+  }
+  async function createProject(projectName: string) {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
-      const project = await api.createProject({ name: name.trim() }, token);
+      const project = await api.createProject({ name: projectName }, token);
       if (live.current) {
         setProjects((items) => [project, ...items]);
         setSelected(project.id);
@@ -156,6 +173,32 @@ function Workspace({ token, user, onLogout }: { token: string; user: User; onLog
     } catch (reason) { if (live.current) setError(errorText(reason)); }
     finally { if (live.current) setBusy(false); }
   }
+  useEffect(() => {
+    menuActionRef.current = (action) => {
+      switch (action.toLowerCase().replace(/[\s_-]/g, "")) {
+        case "newproject":
+          void createProject("Untitled project");
+          break;
+        case "openproject": {
+          const picker = document.getElementById("active-project") as HTMLSelectElement | null;
+          if (picker) {
+            picker.focus();
+            picker.click();
+          } else {
+            void refresh();
+          }
+          break;
+        }
+        case "export": {
+          const download = document.querySelector<HTMLAnchorElement>('a[download="oju-render.mp4"]');
+          if (download) download.click();
+          else setError("Load an authorized render preview before exporting.");
+          break;
+        }
+      }
+    };
+    return () => { menuActionRef.current = () => undefined; };
+  }, [busy, projects.length, token]);
   return <div className="app-shell">
     <header className="topbar"><strong>OJU Video Forge</strong><span>{user.username}</span>
       <button onClick={onLogout}>Sign out</button></header>

@@ -58,6 +58,49 @@ paths = ['''(?i)(^|.*/)tests/test_acceptance_harness\.py$''']
 regexTarget = "secret"
 regexes = ['''^pw-secret-12345$''']
 
+# The pre-fix secret-scan evidence record (2026-12-02-gitleaks-allowlist)
+# documents what the old scanner found, so it necessarily contains the
+# matched strings themselves. Evidence files must not be rewritten (agent
+# rules: docs/reviews/evidence is immutable), so this path is allowlisted
+# for that one rule only; any other rule still fires there.
+# tests/test_gitleaks_allowlist.py additionally holds a generic-api-key-shaped
+# fixture (`api_token = ...`) and two embedded copies of the GPG_KEY line used
+# to prove the GPG allowlist works; both are inert test data.
+[[allowlists]]
+description = "Allow inert fixtures/evidence strings: pre-fix evidence record and the allowlist regression test."
+targetRules = ["generic-api-key"]
+paths = [
+  '''(?i)(^|.*/)docs/reviews/evidence/2026-12-02-gitleaks-allowlist/secret-scan-before-fix\.json$''',
+  '''(?i)(^|.*/)tests/test_gitleaks_allowlist\.py$''',
+]
+
+# FFmpeg 7.1.5 vf_hsvkey.c was committed, and later removed, in this repo's
+# history. generic-api-key misfires on the C ternary assignment
+# `s->do_slice = ... do_hsvkey_slice : do_hsvkey16_slice;` because the keyword
+# 'key' appears inside identifiers on that line. This is third-party FFmpeg
+# source code, not a credential. Scoped to that exact historical path and to
+# the captured value, so any other file or any other value is still reported.
+[[allowlists]]
+description = "Allow the FFmpeg hsvkey filter's identifier-only ternary assignment."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(?i)(^|.*/)ffmpeg-7\.1\.5/libavfilter/vf_hsvkey\.c$''']
+regexTarget = "secret"
+regexes = ['''do_hsvkey16_slice''']
+
+# tests/test_narration.py passes a FILENAME through a kwarg named storage_key.
+# generic-api-key captures the VALUE only (the keyword is outside the `secret`
+# group), so the allowlist must match the captured value, not the whole line.
+# Scoped to that exact path AND the exact synthetic filename, so a real secret
+# in the same file (or a different value on that line) is still reported.
+[[allowlists]]
+description = "Allow the synthetic-media filename passed via the storage_key kwarg in narration tests."
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(?i)(^|.*/)tests/test_narration\.py$''']
+regexTarget = "secret"
+regexes = ['''^synthetic\.mp4$''']
+
 # tests/test_gitleaks_allowlist.py is the regression test for THIS file. It has to
 # contain literal, fake secrets (a GitHub-PAT-shaped string and an RSA PRIVATE KEY
 # header) to prove they are still detected. These are inert test fixtures, not

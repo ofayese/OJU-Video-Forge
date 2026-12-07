@@ -134,3 +134,44 @@ input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible
   .deliverable-head { flex-direction: column; }
   .deliverable-details table { display: block; overflow-x: auto; }
 }
+
+/* Desktop shell chrome (rendered only inside Electron) --------------------- */
+.ovf-desktop-chrome { position: relative; }
+.ovf-desktop-statusbar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 8px max(24px, calc((100vw - 1180px) / 2));
+  background: #0c141d; border-bottom: 1px solid var(--line);
+  font-size: .8rem; color: #b7c4cf;
+}
+.ovf-desktop-status-text { margin-right: auto; overflow-wrap: anywhere; }
+.ovf-status-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.ovf-status-dot.online { background: #73e0be; box-shadow: 0 0 10px #73e0be88; }
+.ovf-status-dot.offline { background: #ff9a94; box-shadow: 0 0 10px #ff9a9488; }
+.ovf-desktop-statusbar .quiet-button { padding: 5px 10px; font-size: .78rem; }
+.ovf-desktop-recent {
+  display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+  padding: 6px max(24px, calc((100vw - 1180px) / 2));
+  background: #0a111a; border-bottom: 1px solid var(--line);
+  font-size: .75rem; color: var(--muted);
+}
+.ovf-desktop-recent ul { list-style: none; display: flex; gap: 14px; margin: 0; padding: 0; flex-wrap: wrap; }
+.ovf-desktop-recent li { color: #cfdae2; }
+
+.ovf-modal-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
+  background: #04070bcc; padding: 24px;
+}
+.ovf-modal {
+  width: min(520px, 100%); max-height: 90vh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  padding: 26px; box-shadow: 0 24px 80px #0008; display: grid; gap: 10px;
+}
+.ovf-modal h2 { margin: 0 0 6px; }
+.ovf-modal label { color: #dce5eb; font-size: .85rem; font-weight: 600; }
+.ovf-modal fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; }
+.ovf-modal fieldset label, .ovf-checkbox { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+.ovf-checkbox input, .ovf-modal fieldset input[type="radio"] { width: auto; }
+.ovf-modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+.ovf-about-grid { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 8px 0; }
+.ovf-about-grid dt { color: var(--muted); }
+.ovf-about-grid dd { margin: 0; overflow-wrap: anywhere; }

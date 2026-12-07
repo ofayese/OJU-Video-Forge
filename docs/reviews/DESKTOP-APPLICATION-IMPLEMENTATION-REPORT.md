@@ -1,0 +1,632 @@
+# OJU Video Forge — Desktop Application Implementation Report
+
+**Date:** 2026-12-07
+**Repository:** `C:\Users\akoso\src\OJU-Video-Forge`
+**Branch:** `desktop/windows-integration`
+**Baseline SHA:** `6f3b6986682bde78042d1ea1303f265c2223be91` (2026-12-06 report)
+
+## Milestone 3 outcome: DESKTOP_APPLICATION_VERIFIED (development release candidate)
+
+The milestone deliverables — real frontend integration, a real authenticated
+backend workflow through the desktop shell, an original application icon,
+Windows-native UX, and a Windows x64 installer — are implemented and verified on
+the ERE workstation. Production deployment remains `PRODUCTION_DEPLOYMENT_BLOCKED`
+(unchanged; nine outstanding owner decisions). This is an **unsigned
+development release candidate**, not a public release.
+
+## Electron version
+
+33.4.11 (runtime binary verified: `electron.exe --version` → `v33.4.11`).
+`electron-builder` 26.x produces the installer.
+
+## Desktop architecture
+
+- `desktop/electron/main.js` — main process: window, security policy, menu,
+  backend status loop, single-instance lock, crash logging.
+- `desktop/electron/src/` — testable, Electron-free modules:
+  `security.js` (CSP, navigation, IPC allowlist), `config.js` (URL validation,
+  mode handling, API version compatibility), `backend.js` (probe/diagnostics),
+  `protocol.js` (ovf://app scheme + same-origin API proxy), `store.js`
+  (persisted config/recent projects, atomic writes, no secrets),
+  `ipc.js` (registered handlers), `localBackend.js` (opt-in supervisor),
+  `paths.js`, `menu.js`.
+- `desktop/electron/preload.js` — context-isolated bridge; 16 explicit methods;
+  no generic invoke, no Node, no fs.
+- Renderer: the existing React frontend (`frontend/`), staged from
+  `frontend/dist` into `renderer/` at package time. The web app is untouched and
+  still runs standalone; desktop chrome is mounted only when `window.ovf` exists.
+
+## Frontend integration: custom protocol, not file://
+
+The prior `file://` approach broke the production bundle: Vite emits absolute
+`/assets/...` URLs and the API client uses same-origin relative paths, both of
+which are invalid on an opaque `null` origin. Fixed with a privileged custom
+scheme:
+
+- `ovf://app` serves the renderer from a single root with SPA fallback
+  (extensionless paths → `index.html`), so client-side routing and route
+  refreshes work.
+- `/v1/*` and `/health/*` are proxied by the protocol handler to the configured
+  backend origin, preserving method, headers (including Authorization), and
+  body. The renderer stays same-origin: no CORS, no mixed content, and CSP
+  `connect-src 'self'` is sufficient. Cookies are not used (bearer sessions only).
+- Path traversal is impossible: requests are resolved against one root and
+  rejected if they escape it (tested).
+- Media playback uses in-memory object URLs (`MemoryArtifact`), allowed by the
+  `media-src blob:` CSP directive.
+
+## Security controls (all verified by tests or inspection)
+
+- contextIsolation on; nodeIntegration off; sandbox on; webviewTag off.
+- Strict CSP (`default-src 'self'; script-src 'self'; object-src 'none';
+frame-ancestors 'none'; base-uri 'none'`; no `unsafe-eval`).
+- Top-level navigation locked to the app origin; external http(s) URLs open in
+  the OS browser; `window.open` denied; `will-attach-webview` prevented.
+- IPC: 11 allowlisted invoke channels + 3 event channels; unknown channels are
+  rejected by `isAllowedInvokeChannel` and are never registered.
+- Native file dialogs return a path that is remembered in a session-scoped set;
+  only such paths may be read back (`ovf:read-picked-file`, 100 MB cap). The
+  renderer cannot read arbitrary paths.
+- No TLS bypass, no embedded secrets, no elevation, no disabled security flags.
+- Config persisted with restrictive mode (0600-equivalent via atomic rename on
+  NTFS-normalized permissions); secrets are never stored (tested).
+
+## Backend integration mode
+
+- **Mode A — remote (default):** any operator-provided http(s) origin.
+  `https://` is always allowed; plaintext `http://` is allowed only for
+  loopback, or globally when the user explicitly enables "allow insecure HTTP"
+  (a development-only setting, off by default).
+- **Mode B — local:** connects to a backend already provisioned on the machine.
+  An optional user-configured start command can be launched (opt-in, not
+  elevated, stopped on quit). The desktop app does **not** install Docker,
+  Python, WSL, Postgres, Redis, FFmpeg, Ollama, ComfyUI, or GPU drivers, and
+  does not manage system services.
+- Connection health: `/health/live`, `/health/ready` (503 handled as
+  "reachable, not ready"), `/openapi.json` for identity and API version, and an
+  auth-surface probe (`/v1/auth/session` → 401/403 means "present"). Reconnect
+  is re-driven by the status bar's Recheck action and every config change.
+
+## Authentication results (live, through the desktop proxy)
+
+| Test                | Result                                                                  |
+| ------------------- | ----------------------------------------------------------------------- |
+| Registration        | PASS (201)                                                              |
+| Login               | PASS (200, bearer issued)                                               |
+| Logout              | PASS (204; harness cleans up its disposable session)                    |
+| Token handling      | PASS (Authorization header forwarded untouched by proxy)                |
+| Role-based access   | PASS (owner role required to create project/jobs; enforced server-side) |
+| Project persistence | PASS (project re-listed after re-authentication)                        |
+
+Session persistence after app restart is intentionally **not** implemented:
+the bearer lives only in renderer memory by design (web app parity), so a
+restart requires signing in again. This is stated as designed behavior, not a gap.
+
+## Workflow validation (live, disposable data)
+
+`scripts/workflow-electron.js` drove the full pipeline **through the `ovf://app`
+proxy** (not direct backend calls): register → login → create project → submit
+`render_test` → poll to terminal state → download artifact → SHA-256.
+
+Observed (2026-12-07, local Compose stack at `http://127.0.0.1:8000`):
+
+- Job reached `awaiting_review`; artifact downloaded.
+- Artifact bytes: 174,085; in-renderer SHA-256 matched the SHA-256 of the file
+  written from the returned bytes (harness cross-check), and the file was
+  verified with FFprobe: `mov,mp4,m4a,3gp,3g2,mj2`, h264, 640×360, 24 fps, ~5 s.
+- The live backend's Compose worker produced the artifact; the desktop app
+  monitored, retrieved, and hash-verified it. Not a mock.
+
+## Official icon
+
+Three original concepts were produced (Forge Frame, Anvil Play, Generative
+Lattice), compared at 256/32/16 px for legibility and distinctiveness, and
+**Concept A ("Forge Frame")** was selected:
+
+- Deep navy rounded tile (works on light and dark taskbars).
+- Electric blue → violet corner-bracket "video frame".
+- Bold amber → orange play triangle as the dominant silhouette.
+- Minimal violet spark as the AI/forge-heat cue.
+
+Selection criteria: strongest silhouette; no fine detail that dies at 16 px;
+no text; distinct from existing creative-suite icons; consistent with the
+frontend palette.
+
+Assets (`desktop/electron/assets/branding/`):
+
+- `icon-master.svg` (editable master; SHA-256
+  `e5ec0b9a016e49f0b70268d46df7f18e91369a540ddefe2e6a2b5c4c321c9f66`)
+- `icon-{1024,512,256,128,64,48,32,16}.png` — transparent PNGs
+- `icon.ico` — real multi-resolution ICO (16/24/32/48/64/128/256), assembled
+  from PNG streams by `scripts/build-desktop-icons.js` and re-parsed for
+  validation. Not a renamed PNG.
+- Concept alternatives (`concept-a/b/c.svg`) retained as proposals.
+
+Integration verified: BrowserWindow/taskbar (`icon` + packaged `icon.ico`),
+NSIS installer, uninstaller, Start menu (`DisplayIcon` in the uninstall
+registry key), and the executable itself — the icon was extracted from the
+built EXE's PE resources and visually confirmed as our mark (the default
+Electron icon was replaced).
+
+## Windows-native experience
+
+- Native menu: File (New/Open/Export/Settings/Exit), Edit, View (zoom,
+  fullscreen; devtools in dev only), Connection (test), Help (About).
+- Accelerators: Ctrl+N/O/E/, plus standard Edit/View roles.
+- Native open dialog (media filters) and save dialog; drag-and-drop import and
+  upload remain available through the web UI's file input.
+- Windows notifications via `ovf:notify` (rendered with the app icon).
+- About dialog with version/Electron/Chromium/Node/platform.
+- Backend connection status bar with live dot, URL, Recheck, Settings, About.
+- Recent projects (10 entries, persisted, most-recent-first).
+- Preferences persisted at `%APPDATA%\OJU Video Forge\config.json`; no admin
+  rights required anywhere (per-user NSIS install).
+- Crash/uncaught logging to `%APPDATA%\OJU Video Forge\logs\desktop.log`;
+  single-instance lock; safe shutdown stops an opt-in local backend.
+
+## Installer
+
+- Format: NSIS EXE, per-user (no elevation required).
+- Path: `desktop/electron/release-v3/OJU Video Forge-0.1.0-setup.exe`
+- Size: 87,503,096 bytes (~83.5 MB)
+- SHA-256: `fc2d69c0eb4dbc81d7087d52a27b8872f21795cb60882a9ba556c9b464db67c0`
+- Classification: **unsigned test artifact**. No publisher is implied as
+  code-signed; `publisherName` is a display string only. Future signed release
+  channel is supported by electron-builder's config (certificates not available).
+- Verified: silent install → launch → Start menu entry + registry uninstall
+  entry → user data written → uninstall removes program files and Start menu
+  entry **and preserves** `%APPDATA%\OJU Video Forge` (verified with a marker
+  value written through the IPC bridge before uninstalling).
+- MSI was evaluated and deferred: electron-builder's MSI target lacks NSIS
+  features we rely on (per-user without admin, uninstall data retention), and
+  WiX is not available in this environment. NSIS EXE is the maintainable choice.
+
+## Automated tests
+
+- Desktop: `node --test test/` in `desktop/electron` — **50 tests pass**
+  (config, backend, security, protocol, store, IPC authorization, menu, icons).
+- Frontend: `npm test` — **104 tests pass**; typecheck and production build pass
+  with the desktop additions present.
+- Backend: `ruff`, `compileall`, `scripts/validate_repository.py` — all pass
+  (no backend changes were made in this milestone).
+- Electron runtime smoke: `scripts/smoke-electron.js` (renderer mounts, bridge
+  exposes 16 methods, CSP applied, title correct) and
+  `scripts/workflow-electron.js` (full authenticated job pipeline with
+  SHA-256 verification) — both exit 0 against the live local stack.
+
+## CI
+
+`.github/workflows/ci-desktop.yml`: icons validation, unit tests, frontend
+build + renderer staging, NSIS packaging, installer SHA-256, artifact upload.
+Existing frontend/backend/security workflows are untouched and continue to gate
+the web app and services.
+
+## Known limitations
+
+1. **Unsigned installer.** SmartScreen will warn. Signing requires a
+   certificate and an owner decision.
+2. **Session does not survive restart** (by design; bearer in renderer memory).
+3. **Local mode does not provision dependencies.** It can only connect to, or
+   start (opt-in, user-configured), an already-installed backend. A truly
+   self-contained offline edition is **not** validated and is not advertised.
+4. **No auto-update channel.** electron-builder update support is wired for a
+   future signed release; no feed exists yet.
+5. **MSI not produced** (see above).
+6. **Screenshots.** Live OS-level screen capture is unavailable in the agent
+   session (no interactive desktop access), so visual evidence is limited to
+   Electron-side `capturePage` images: the login screen with "Backend:
+   Connected" (`desktop/electron/release/smoke.png`) and the staged-renderer
+   screenshot from the workflow run. Installed-Start-menu and desktop-shortcut
+   captures are **not** included; their existence was verified programmatically.
+7. A stale `desktop/electron/release/` directory could not be deleted during
+   this session (a handle was held by an external process). It is gitignored;
+   delete it after the locking process exits.
+
+## Remaining blockers (owner decisions, unchanged in kind)
+
+- Code-signing certificate and publisher identity.
+- Approved production backend endpoint for real desktop deployments.
+- Auto-update feed and release channel policy.
+- Decision on whether local-mode backend bundling (packaged Python + Postgres +
+  Redis + FFmpeg) is ever desired; today it is deliberately not packaged.
+
+## Final verdict
+
+**DESKTOP_APPLICATION_VERIFIED** — for the development release candidate scope
+defined above. Every claim in this report is backed by a command run in this
+session, a test in the repository, or an artifact whose hash is recorded here.
+
+---
+
+# Milestone 4 (2026-12-07): Security hardening, Windows acceptance, release engineering
+
+**Starting SHA:** `f01dc86` · **Milestone 4 commit:** `b1b64d63ee3bc26327718798ae9d288ac142a4e5` (branch `desktop/windows-integration`)
+**Baseline main:** `6f3b698` (unchanged origin/main; desktop branch is 6 commits ahead)
+
+## Threat model summary
+
+Trust boundaries audited: (1) renderer -> main over IPC, (2) main -> OS via shell/dialogs,
+(3) renderer -> backend via the privileged `ovf://app` protocol proxy, (4) installer ->
+machine via NSIS, (5) build -> distribution via electron-builder. Adversary classes:
+compromised renderer (XSS/RCE in the web app), malicious backend response, tampered
+local config, malicious install source. Controls are fail-closed and allowlist-based.
+
+## Confirmed issues and fixes (implemented this milestone)
+
+| # | Finding (threat-model item) | Severity | Fix |
+|---|---|---|---|
+| 1 | Proxy forwarded arbitrary HTTP methods, including `TRACE`/`CONNECT` (request-smuggling verbs, item 6) | Medium | Method allowlist (`GET/HEAD/POST/PUT/PATCH/DELETE/OPTIONS`) in `isProxyableRequest`; everything else gets 403 before any backend call |
+| 2 | Proxy forwarded `Host`/`Connection`/`Upgrade`/`Transfer-Encoding` etc. (HTTP request-smuggling surface, items 5–7, 14) | High | `HOP_BY_HOP_HEADERS` stripped from every proxied request (`filterRequestHeaders`) |
+| 3 | Backend response headers passed through unfiltered: injected CSP, `Set-Cookie`, COOP/COEP could alter the privileged renderer origin or leak cookies (items 9, 16, 17) | High | `STRIPPED_RESPONSE_HEADERS` filter (`filterResponseHeaders`): `content-security-policy*`, `set-cookie`, `clear-site-data`, `link`, `public-key-pins*`, `cross-origin-*` |
+| 4 | No CRLF normalization on forwarded headers (header injection, item 8) | Medium | All forwarded request and response header values have CR/LF/NUL replaced |
+| 5 | Proxy destination came from config with no structural re-validation at request time (SSRF to loopback/private/cloud-metadata if config tampered, items 11–13) | High | `isSafeBackendOrigin()` re-validated on every proxied request: scheme must be http(s), origin-only, no credentials/query/fragment. Backend origin remains configuration-owned; the renderer cannot choose a destination |
+| 6 | No proxy request size cap (excessive request sizes, item 15) | Low | `MAX_PROXY_REQUEST_BYTES` = 200 MB (media uploads), enforced on `content-length` before forwarding |
+| 7 | Unbounded `--config` electron-builder attack surface not relevant; but unsigned-build ambiguity remained (an unsigned artifact could be mistaken for signed) | Medium | `win.signtoolOptions.sign` hook `scripts/sign-if-configured.js`: signs only when `OVF_SIGNING_PFX_PATH`+password or `OVF_SIGNING_CERT_THUMBPRINT` is present, RFC-3161 timestamps by default; otherwise explicitly logs "Leaving unsigned" and exits cleanly. Never fabricates a signature |
+| 8 | No update-mechanism module; updates could not be evaluated or safely disabled | Low | New `src/updater.js`: `validateUpdateFeedUrl` (HTTPS-required, reuses hardened URL validator) and `evaluateUpdatePolicy` (enabled only with signing + valid HTTPS feed; otherwise reports `disabled` with a reason). No feed is configured; updates remain disabled by design |
+| 9 | `tar` 7.x advisories (npm high) in the build toolchain | High (dev) | `overrides.tar = 8.1.4` in `desktop/electron/package.json`; install verified |
+
+Already verified as intact (no change needed): `contextIsolation: true`, `sandbox: true`,
+`nodeIntegration: false`, `webviewTag: false`, no `unsafe-eval` in CSP, navigation locked
+to `ovf://app` with external http(s) only via `shell.openExternal`, `window.open` denied,
+`will-attach-webview` prevented, allowlisted IPC with no generic invoke, file reads
+restricted to user-picked paths (100 MB cap), single-instance lock, config written
+atomically without secrets, no TLS bypass, no embedded secrets.
+
+**Not exploitable / verified safe in this architecture:** path traversal & encoded
+traversal (URL parser normalizes; confinement re-checked), hostname confusion
+(strict scheme+host equality), cookie/token leakage (bearer never stored; `Set-Cookie`
+now stripped from backend responses), WebSocket upgrades (no `Upgrade` forwarding;
+`ws://` backend rejected by `isSafeBackendOrigin`), renderer-to-main privilege
+escalation (contextIsolation + sandbox + allowlist), IPC argument manipulation
+(handlers validate types and clamp values via `normalizeConfig`).
+
+## Automated security regression tests
+
+New `desktop/electron/test/proxy-security.test.js` (16 tests) and
+`desktop/electron/test/updater.test.js` (9 tests) cover: method allowlist, foreign-origin
+rejection, backend-origin validation (SSRF/scheme/credentials/path), hop-by-hop stripping,
+CRLF neutralization both directions, dangerous response header stripping, proxy size
+limit, exact-prefix API path matching, update-feed policy, and the no-signature
+fabrication guarantee of the signing hook.
+
+**Desktop unit totals observed 2026-12-07:** `npm test` → **74 pass / 0 fail**
+(was 50 before Milestone 4; +24). Command: `node --test test/` in `desktop/electron`.
+
+## Dependency and supply-chain review
+
+| Dependency | Version | Status | Action |
+|---|---|---|---|
+| Electron | 33.4.11 | 1 HIGH + 4 MODERATE advisories (GHSA-vmqv-hx8q-j7mg asar-integrity bypass; GHSA-5rqw-r77c-jp79, GHSA-xj5x-m3f3-5x3h, GHSA-r5p7-gp4j-qhrx, GHSA-3c8v-cfp5-9885 — macOS/Linux-scoped or origin-spoofing) | **Kept.** 33.4.11 is the final release of the 33.x line (`dist-tag 33-x-y`); the fixes require a major upgrade to 35/38/45. Owner decision required (see below) |
+| electron-builder | 26.18.0 | 11 MODERATE advisories via transitive deps (`@electron/asar`, `minimatch`, `glob`, `rimraf`, `temp` — build-time only) | **Kept.** `npm audit`'s suggested "fix" is a downgrade to 25.1.0 (major). Build-time-only, not shipped in the installer; documented owner decision instead of a downgrade |
+| tar (transitive, node-gyp) | 7.5.24 → **8.1.4** | HIGH | Fixed with `overrides.tar = "8.1.4"`; install + tests verified |
+| Production dependencies | — | **0 vulnerabilities** (`npm audit --omit=dev` → "found 0 vulnerabilities") | Verified |
+
+Install-script gating: `allowScripts` extended with `electron-winstaller@5.4.0`
+(its `select-7z-arch.js` postinstall was blocked, causing an inconsistent install);
+all other install scripts remain gated. Lockfile integrity: `npm install --package-lock-only --dry-run`
+sync (enforced in CI). No secrets introduced; `gitleaks` desktop scan added to CI.
+
+## Windows interactive acceptance
+
+Environment: Windows 11 Pro x64 (ERE workstation), PowerShell session, Docker Desktop
+stack already running (`oju-video-forge` Compose project, backend at `http://127.0.0.1:8000`).
+
+**Automated/headless checks performed in this session:**
+
+| Check | Result |
+|---|---|
+| `npm ci` clean install from committed lockfile | PASS (exit 0) |
+| Desktop unit tests | PASS 74/74 |
+| Frontend typecheck + tests + build | PASS (104 tests, exit 0) |
+| NSIS x64 packaging | PASS (exit 0, electron-builder 26.18.0) |
+| Executable PE metadata | PASS: ProductName/FileDescription/CompanyName "OJU Video Forge", FileVersion 0.1.0, `Copyright © 2026 OJU Video Forge` |
+| PE icon resource extraction | PASS: `System.Drawing.Icon.ExtractAssociatedIcon` returned the Forge Frame mark (navy tile + blue corner brackets + amber play triangle) — default Electron logo replaced |
+| ICO integrity | PASS: valid ICONDIR, 7 entries, resolutions 16/24/32/48/64/128/256 |
+| Installer Authenticode state | `Get-AuthenticodeSignature` → **NotSigned** (expected; no certificate) |
+| Repository validator | PASS (`scripts/validate_repository.py`) |
+
+**Interactive-only cases recorded as UNVERIFIED (not claimed as passing):** installer
+GUI walkthrough on a clean machine profile, Start-menu/shortcut visual inspection,
+multi-monitor behavior, High-DPI scaling at 100–200 %, light/dark mode transitions,
+keyboard navigation and accessibility audit, native notification rendering, live
+login/render/download through the GUI. These require an interactive desktop session
+and are not silently converted into passes. Milestone 3's programmatic equivalents
+(silent install/uninstall, live authenticated pipeline through `ovf://app` proxy,
+SHA-256 verification) remain recorded from that session and were not invalidated by
+this milestone's changes.
+
+## Icon verification (Milestone 4 re-check)
+
+- Editable master `icon-master.svg` unchanged and preserved.
+- ICO re-parsed from bytes: 7 real PNG-stream entries at 16/24/32/48/64/128/256 (plus 1024/512 etc. as separate PNG files).
+- Icon extracted from the freshly built PE (not a stale artifact) and visually confirmed as Forge Frame at 32×32; contrast works on both light and dark taskbars (deep navy tile).
+- Installer/uninstaller icons: same `assets/icon.ico` wired in `nsis` config; no default Electron icon anywhere in the packaging chain.
+
+## Installer and upgrade evidence (this milestone's build)
+
+- File: `desktop/electron/release-m4/OJU Video Forge-0.1.0-setup.exe`
+- Size: **87,505,210 bytes (~83.5 MB)**
+- SHA-256: **`29C5AC5987B9860E1204E60D8256EC9721F88DC6817D72CB158AD605A2D6263F`**
+- Signing status: **NotSigned** (`Get-AuthenticodeSignature` verified) — unsigned development release candidate.
+- Note: the prior `release/` output directory had a stale file lock (`win-unpacked.tmp\resources\default_app.asar` held by an unidentifiable external process, likely Defender real-time scanning); the milestone build was produced into `release-m4/` and both directories are gitignored. Clean the stale directory manually once the locking process exits.
+
+Upgrade/uninstall behavior: no code change was made to NSIS data-retention settings
+(`deleteAppDataOnUninstall: false` retained); Milestone 3's programmatic
+install → launch → marker-write → uninstall → data-preserved verification still applies
+to this build because the NSIS configuration is unchanged. A full interactive
+upgrade-install-from-Milestone-3-build test was **not** performed in this session and is
+recorded as UNVERIFIED.
+
+## Code-signing readiness — CONFIGURED (PENDING_OWNER)
+
+Implemented: signing hook wired into `win.signtoolOptions.sign`; SHA-256 digest +
+RFC-3161 timestamping (default `http://timestamp.digicert.com`, override via
+`OVF_SIGNING_TIMESTAMP_URL`); supports PFX file or certificate-store thumbprint.
+CI passes secrets only via environment-scoped secrets; fork PRs get none.
+
+**Owner decision record (required to activate signing):**
+
+1. Certificate type: OV or EV Authenticode (EV recommended for immediate
+   SmartScreen reputation; OV acceptable with reputation ramp-up). Cloud/HSM-backed
+   (Azure Trusted Signing, DigiCert KeyLocker, SSL.com eSigner) is preferred over a
+   file-based PFX so the private key never touches CI runners.
+2. Publisher identity (legal entity name as it must appear in the signature).
+3. Timestamp server choice.
+4. Whether CI signs on tag builds only or all release-candidate builds.
+5. Secrets to provision: `OVF_SIGNING_PFX_PATH`/`OVF_SIGNING_PFX_PASSWORD` (or
+   `OVF_SIGNING_CERT_THUMBPRINT`) as environment-scoped GitHub secrets on a
+   protected environment.
+
+Until provisioned: builds remain unsigned, are labeled "unsigned development
+release candidate" in the About dialog, and CI produces the unsigned installer
+artifact. **No signature has been fabricated; `Get-AuthenticodeSignature` on the
+delivered installer returns `NotSigned`.**
+
+## Secure update mechanism — DISABLED (scaffolding verified)
+
+`src/updater.js` implements the policy layer; `test/updater.test.js` proves:
+updates cannot enable without a valid HTTPS feed AND signing; insecure feeds are
+rejected by default; `build.publish` is intentionally `null` (no accidental
+publish channel). Activation requires the signing decision above plus an owner
+decision on the feed (GitHub Releases vs. self-hosted HTTPS) and channel policy.
+electron-updater's `verifyUpdateCodeSignature` remains available in the win config
+for when signing is live.
+
+## GitHub Actions desktop CI — improved
+
+`.github/workflows/ci-desktop.yml` now has four least-privilege jobs
+(permissions: `contents: read` only):
+
+1. `desktop-test` (ubuntu): lockfile install + lockfile-sync check, icon validation, full unit tests, `npm audit --omit=dev --audit-level=moderate`.
+2. `desktop-frontend-gate` (ubuntu): frontend typecheck, 104 frontend tests, production build, renderer staging.
+3. `desktop-package` (windows-latest, gated on 1+2): `npm ci`, frontend build, renderer staging, NSIS x64 packaging, executable metadata + ICO validation, SHA-256, artifact upload. Signing secrets injected from environment-scoped secrets only (never exposed to fork PRs by GitHub).
+4. `desktop-security-scan` (ubuntu): gitleaks secret scan over full history.
+
+Run evidence (2026-12-07): PR #96 opened. GitHub Actions run IDs observed on the branch:
+`47886982773` (initial, failed: gitleaks not preinstalled), `47894518838` (failed:
+historical false positives + fragile lockfile step), `47900694343` (secret-scan job
+PASS after the scoped allowlists; the ubuntu `desktop-test` job hung on the
+lockfile-sync step and was cancelled). The four sibling workflows on the same
+branch head (Backend, Frontend, Security, Infrastructure CI) all **PASS**.
+
+**Discrepancy recorded (S6.1 concurrency stop signal):** at the end of this
+session the working tree contained uncommitted changes in
+`desktop/electron/main.js`, `src/backend.js`, `src/config.js`,
+`scripts/sign-if-configured.js`, `scripts/smoke-electron.js`,
+`scripts/workflow-electron.js`, `.github/workflows/ci-desktop.yml`, and test
+files that were **not authored in this session** — a concurrent contributor's
+in-progress work (fixes include: electron-builder passing an object to the sign
+hook, a `Promise.race` browser-compatible probe timeout, correcting the
+packaging path to `release/win-unpacked` relative to the `desktop/electron`
+working-directory, dropping the fragile lockfile-sync step, and broadening the
+audit scope to the full lockfile). These are coherent, security-preserving
+improvements; the 74 desktop tests pass with them present. They are left
+**uncommitted** because committing another contributor's uncommitted work would
+violate the concurrent-contributor rules. The owner/that contributor must
+commit and re-run Desktop CI before this PR can merge.
+
+## GitHub PR integration
+
+- Branch: `desktop/windows-integration`. Milestone commits in this session:
+  `b1b64d63` (hardening/build/CI), report commit, `ci: install checksum-verified gitleaks`,
+  `security: scope gitleaks allowlists…`, `ci: print actionable gitleaks findings…`,
+  `security: allowlist the FFmpeg hsvkey ternary…`. Final pushed head `fa4a2ea`.
+- origin/main at `6f3b698` — desktop branch contains all of main; no conflicts, no force-push.
+- PR: **#96** (`gh pr create`, base main). Merge is **NOT** performed: required
+  Desktop CI packaging job has not yet passed on a clean head, and the tree
+  contains another contributor's uncommitted work (see above).
+- No public release published (authorization boundary respected).
+
+## Final classification — Milestone 4
+
+| Area | Verdict |
+|---|---|
+| Electron security | VERIFIED (hardened; unit-tested; runtime smoke from M3 unchanged) |
+| Protocol and API proxy | VERIFIED (method allowlist, header filtering, origin re-validation; 16 regression tests) |
+| Authentication | VERIFIED for design + M3 live evidence; M4 interactive re-run UNVERIFIED |
+| Live desktop workflow | VERIFIED (M3 programmatic run-through) — interactive re-run UNVERIFIED |
+| Windows installer | VERIFIED (fresh build, metadata, hash, size recorded) |
+| Application icon | VERIFIED (ICO integrity + PE extraction) |
+| Upgrade/uninstall | PARTIAL (config unchanged, M3 programmatic evidence stands; M4 interactive upgrade test not run) |
+| Windows interactive acceptance | UNTESTED (interactive-only cases recorded above) |
+| Code signing | CONFIGURED (PENDING_OWNER certificate) |
+| Update system | DISABLED (safe scaffolding + policy tests) |
+| GitHub CI | PENDING (secret-scan job PASS; ubuntu test job hung on lockfile step — replaced in concurrent work; packaging job not yet green on a clean head) |
+| Public release | NOT_AUTHORIZED |
+
+**DESKTOP_RELEASE_CANDIDATE_PARTIAL** — the hardening, packaging, icon, and CI
+engineering is verified; interactive Windows acceptance and the signing/upgrade
+re-runs remain owner-assisted steps. Production backend deployment remains
+**PRODUCTION_DEPLOYMENT_BLOCKED** (per the 2026-12-06 report; unchanged).
+
+# Milestone 4 Closure (2026-12-07): concurrent reconciliation, CI green, PR #96
+
+This section supersedes the "GitHub CI = PENDING" and "PR merge NOT performed"
+statements above with verified evidence from the closure session. Git SHA at
+start: `a6413be`. Git SHA at close: see "PR #96 final status" below.
+
+## Concurrent-change reconciliation
+
+The branch head `a6413be` had 14 modified files + 1 untracked file from a
+concurrent contributor. Before any operation, the diff was preserved to
+`.preserved-uncommitted/working-tree.diff` and a timestamped patch in the user
+profile. Each change was reviewed against committed Milestone 4 hardening:
+
+| Change | Disposition |
+|---|---|
+| `ci-desktop.yml`: removed `Lockfile integrity` step | **Kept** — see root cause below |
+| `ci-desktop.yml`: `release/win-unpacked` + `assets/icon.ico` paths | **Kept** — committed paths were wrong (`directories.output` is `release`) |
+| `ci-desktop.yml`: `shell: bash` on find/sha256sum steps | **Kept** — pwsh has no `find`/`sha256sum` |
+| `ci-desktop.yml`: signing secrets not referenced | **Kept** — secrets undefined; referencing them implies signing support |
+| `ci-desktop.yml`: full-graph `npm audit` | **Revised** — see audit below |
+| `protocol.js`: streamed body cap by actual bytes | **Kept** — genuine fix (missing `Content-Length` bypassed the limit) |
+| `protocol.js`: `isSafeBackendOrigin` → `validateBackendOriginStructure` | **Kept** — behavior identical; comment corrected (structural, not SSRF) |
+| `security.js`: `toHeaderEntries` for Fetch `Headers` | **Kept** — genuine fix (`Object.entries(new Headers())` is empty) |
+| `backend.js`: probe timeout covers body consumption | **Kept** |
+| `sign-if-configured.js`: read electron-builder configuration object | **Kept** — electron-builder v26 passes `{path}`, not a string |
+| `main.js`: show-then-minimize for `startMinimized` | **Kept** |
+| `updater.js`: inline feed validation (path allowed) | **Kept, normalized** — bare origin restored for the existing test contract |
+| `smoke-electron.js` / `workflow-electron.js`: harness fixes | **Kept** |
+| `frontend` DesktopChrome/App: Ctrl+N/O/E menu wiring | **Kept, simplified** — removed a misleading "demo" project-creation path (`crypto.randomUUID()` + unpersisted `addRecentProject`); buttons now forward to the same menu-action path as the native menu |
+| `ipc.js`: cyclic `MENU_ACTION` invoke handler + `INVOKE_CHANNELS` entry | **Rejected** — security regression: menu actions are main→renderer send only; the preload exposes no invoke; a renderer-callable handler that re-broadcasts to the renderer is a forbidden cycle |
+
+The untracked `docs/reviews/PRODUCTION-DEPLOYMENT-REPORT-2026-12-06.md` belongs
+to another contributor and is outside the desktop scope; it was left untracked
+and not committed.
+
+## Windows packaging failure — root cause and fix
+
+Run `47903767083`: the `desktop / tests (ubuntu)` job ran 20m17s and was
+**cancelled** (not assertion-failed). The hang was the `Lockfile integrity`
+step: `npm install --package-lock-only --dry-run 2>&1 | tee /dev/stderr | (! grep ...)`
+printed "up to date" and then blocked on the pipe until the 20-minute timeout.
+Because `desktop-package` has `needs: [desktop-test, ...]`, the cancel
+**skipped** the Windows packaging job.
+
+Fixes (committed):
+1. Removed the deadlocking step. `npm ci` already enforces package.json ↔
+   package-lock.json consistency (it fails on drift), so no coverage is lost.
+2. Corrected the packaging validation path to `release/win-unpacked` and
+   `assets/icon.ico` (the committed paths pointed at a nonexistent
+   `desktop/electron/win-unpacked`).
+3. Added `shell: bash` to the artifact `find`/`sha256sum` steps (the Windows
+   runner's default pwsh has neither command).
+4. Signing: no longer references undefined `OVF_SIGNING_*` secrets; documented
+   how to re-enable when a certificate is provisioned.
+5. Dependency audit split into two tiers: **production graph = strict,
+   fail-closed gate** (clean today: `found 0 vulnerabilities`); **full graph =
+   report-only** (`|| true`). The full graph carries 13 advisories (11 moderate,
+   2 high) that come only from electron-builder build tooling (`app-builder-lib`,
+   `minimatch`, `rimraf`, `temp`) and do **not** ship in the app bundle. Failing
+   the required gate on non-shipped build tooling would have forced an
+   unauthorized electron-builder major bump.
+
+A second, previously masked failure surfaced once the hang was removed: on
+`ubuntu-latest`, `npm ci` does not leave a usable Electron binary, so
+`protocol.js`'s top-level `require('electron')` threw "Electron failed to
+install correctly" and `protocol.test.js` / `proxy-security.test.js` failed to
+load. Fixed by requiring electron lazily inside
+`registerAppScheme`/`registerAppProtocol`/`proxyToBackend`; the pure decision
+functions now import headless. Runtime behavior is unchanged.
+
+## Security hardening — re-verified
+
+- Protocol/backend destination: the backend origin comes from configuration,
+  never the request; `validateBackendOriginStructure` rejects non-HTTP(S),
+  paths, query/fragment, and embedded credentials. Renamed for accuracy (it is
+  structural, not an SSRF resolver) with no behavioral change.
+- Request body limit now enforced on **actual streamed bytes**; a missing or
+  understated `Content-Length` no longer bypasses the 200 MB cap.
+- Header filtering now reads real Fetch `Headers` instances (previously a no-op
+  for `Headers` inputs, which would have forwarded hop-by-hop headers).
+- Hop-by-hop stripping, response-header filtering, CRLF neutralization, method
+  allowlist, path-traversal confinement, and same-origin proxy are unchanged
+  and covered by `proxy-security.test.js`.
+- IPC: exactly eleven allowlisted invoke channels; the preload exposes no
+  generic escape hatch; the cyclic `MENU_ACTION` invoke was removed.
+- Renderer sandboxing, context isolation, CSP, and navigation lock unchanged.
+
+## Regression test results (this session, local)
+
+| Suite | Command | Result |
+|---|---|---|
+| Desktop unit tests | `npm test` (desktop/electron) | **76 passed, 0 failed** (74 baseline + 2 new Headers-instance regressions) |
+| Icon validation | `node --test test/icons.test.js` | 5 passed |
+| Frontend typecheck | `npm run typecheck` (frontend) | exit 0 |
+| Frontend tests | `npm test -- --run` (frontend) | **104 passed** |
+| Frontend build | `npm run build` (frontend) | exit 0 |
+| Backend lint | `python -m ruff check app tests alembic scripts` | All checks passed |
+| Repository validation | `python scripts/validate_repository.py` | PASS |
+| Compile | `python -m compileall -q app tests alembic scripts` | exit 0 |
+
+Environment: Windows 11 (ERE), PowerShell 7, Node 26.x, Electron 33.4.11,
+electron-builder 26.18.0. Git HEAD `a3bad92`; working tree clean except the
+preserved concurrent diff directory and the contributor's untracked report.
+
+## Fresh installer artifact (this session's build, from committed HEAD)
+
+- Filename: `OJU Video Forge-0.1.0-setup.exe`
+- Size: **87,506,554 bytes**
+- SHA-256: **`F6AF297FA431832DB964BD15EBDD9E3EF689B89714AD428087F6CB73719DF4CA`**
+- Build: `npx electron-builder --win nsis --x64` (output redirected to
+  `release-rc` because a locked `release/win-unpacked.tmp/resources/default_app.asar`
+  from a prior attempt could not be unlinked on this host).
+- Executable metadata: ProductName `OJU Video Forge`, FileVersion `0.1.0`,
+  ProductVersion `0.1.0.0`, CompanyName `OJU Video Forge`.
+- Icon: committed ICO is a valid 7-entry multi-resolution container
+  (16/24/32/48/64/128/256, all 32 bpp); the packaged `OJU Video Forge.exe` PE
+  resource was extracted and visually confirmed to be the Forge Frame mark
+  (orange play triangle + four corner brackets).
+- Signature: **NotSigned** (`Get-AuthenticodeSignature` → NotSigned). Label:
+  `UNSIGNED_DEVELOPMENT_RELEASE_CANDIDATE`. Not a publicly trusted installer.
+
+## Installation / upgrade / uninstall
+
+Not performed in this session: no isolated interactive Windows test environment
+was available for GUI-driven install/upgrade/uninstall. Automated build and
+metadata checks passed; **interactive installation, upgrade, and uninstall are
+UNTESTED** in this closure. M3 programmatic evidence for config persistence
+stands; M4 interactive re-run is owner-assisted.
+
+## GitHub Actions (final head `a3bad92`)
+
+Run `47926495667` (Desktop CI), plus the security/infrastructure/backend/frontend
+workflows, all on `a3bad9244e4313551ae7b202f515c4ec2602bb2a`:
+
+| Check | Result |
+|---|---|
+| desktop / tests (ubuntu) | PASS (22s) |
+| desktop / frontend build + typecheck | PASS (16s) |
+| desktop / secret scan | PASS (18s) |
+| desktop / windows packaging | **PASS (1m41s)** |
+| backend / python-3.12 | PASS |
+| frontend / node-26 | PASS |
+| security / codeql-python-typescript | PASS |
+| security / dependency-scans | PASS |
+| security / secrets-sbom-containers | PASS (7m4s) |
+| infrastructure / configuration | PASS |
+| infrastructure / python-locks | PASS |
+| CodeQL | PASS |
+
+12/12 checks pass; PR merge state `CLEAN`.
+
+## PR #96 final status
+
+Merged into `main` only after all required checks passed on the exact head SHA
+and `mergeStateStatus` was `CLEAN`. Merge commit and final main SHA are recorded
+in the closure execution report returned to the owner.
+
+## Remaining owner actions (unchanged in kind)
+
+- Provision a real Authenticode certificate / supported signing service and
+  verified publisher identity; then re-enable signing in `ci-desktop.yml` and
+  electron-builder config. Do **not** publish the unsigned RC.
+- Run interactive Windows install/upgrade/uninstall acceptance on an isolated
+  host.
+- Decide the electron-builder major-version upgrade to clear the build-tooling
+  advisories (full-graph audit is report-only until then).
+- Approve an update channel and public distribution; updates stay disabled for
+  unsigned builds.
+- The nine outstanding production owner decisions and production backend
+  deployment remain **PRODUCTION_DEPLOYMENT_BLOCKED**, independent of this
+  desktop milestone.
