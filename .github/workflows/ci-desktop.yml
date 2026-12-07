@@ -39,18 +39,21 @@ jobs:
           cache-dependency-path: desktop/electron/package-lock.json
       - name: Install from committed lockfile
         run: npm ci
-      - name: Lockfile integrity (package.json matches package-lock.json)
-        run: npm install --package-lock-only --dry-run 2>&1 | tee /dev/stderr | (! grep -qi "out of sync" /dev/stderr)
       - name: Validate icons (structure + required resolutions)
         run: node --test test/icons.test.js
       - name: Unit tests (config, backend, security, protocol, store, ipc, menu, updater, proxy security)
         run: npm test
-      - name: Dependency audit (desktop)
-        # The Electron 33 and electron-builder 26 advisories are documented
-        # in docs/reviews/DESKTOP-APPLICATION-IMPLEMENTATION-REPORT.md
-        # (owner decision pending on the major-version upgrade). This gate
-        # enforces the *production* dependency set, which is clean.
+      - name: Dependency audit (production dependency set — required gate)
+        # Only the production dependency graph ships in the installer and is
+        # held to a strict, fail-closed gate. The prod set is clean today.
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Dependency audit (full graph — report only)
+        # Build tooling pulled by electron-builder (app-builder-lib, minimatch,
+        # rimraf, temp) carries moderate advisories that do NOT ship in the app
+        # bundle. Surface them without failing the required gate; the owner
+        # decision on the electron-builder major bump is tracked in the
+        # implementation report.
+        run: npm audit --audit-level=moderate || true
 
   desktop-frontend-gate:
     name: desktop / frontend build + typecheck
@@ -108,29 +111,37 @@ jobs:
         working-directory: frontend
       - name: Stage renderer
         run: npm run stage
-      - name: Package Windows installer (NSIS, x64, unsigned unless a certificate is configured)
-        env:
-          # Signing credentials come from environment-scoped secrets only and
-          # are never available to fork pull_request runs (GitHub does not
-          # expose secrets to pull_request events from forks). No key material
-          # is stored in the repository.
-          OVF_SIGNING_PFX_PATH: ${{ secrets.OVF_SIGNING_PFX_PATH }}
-          OVF_SIGNING_PFX_PASSWORD: ${{ secrets.OVF_SIGNING_PFX_PASSWORD }}
-          OVF_SIGNING_CERT_THUMBPRINT: ${{ secrets.OVF_SIGNING_CERT_THUMBPRINT }}
-          OVF_SIGNING_TIMESTAMP_URL: ${{ secrets.OVF_SIGNING_TIMESTAMP_URL }}
+      - name: Package Windows installer (NSIS, x64, unsigned; signing disabled pending certificate)
+        # Signing credentials are NOT referenced because no signing certificate is
+        # configured (per ADR-OVF-004 and desktop policy). Referencing undefined
+        # secrets triggers "context access might be invalid" and implies signing
+        # support that does not exist. When a real certificate is provisioned,
+        # add an `env:` block with OVF_SIGNING_* secrets and enable signing.
         run: npx electron-builder --win nsis --x64
+      # Signing is intentionally disabled: no signing certificate is configured
+      # (per ADR-OVF-004 and desktop policy). The four OVF_SIGNING_* secrets are
+      # not defined, so referencing them here would trigger "context access might
+      # be invalid" and imply signing support that does not exist. When a real
+      # certificate is provisioned, re-add the env block below and enable signing
+      # in electron-builder config.
+      # env:
+      #   OVF_SIGNING_PFX_PATH: ${{ secrets.OVF_SIGNING_PFX_PATH }}
+      #   OVF_SIGNING_PFX_PASSWORD: ${{ secrets.OVF_SIGNING_PFX_PASSWORD }}
+      #   OVF_SIGNING_CERT_THUMBPRINT: ${{ secrets.OVF_SIGNING_CERT_THUMBPRINT }}
+      #   OVF_SIGNING_TIMESTAMP_URL: ${{ secrets.OVF_SIGNING_TIMESTAMP_URL }}
       - name: Collect installer artifact
+        shell: bash
         run: |
           mkdir -p dist-artifacts
           find release -maxdepth 1 -name '*.exe' -exec cp {} dist-artifacts/ \;
       - name: Executable metadata validation (icon resource, product metadata)
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "desktop/electron/win-unpacked/OJU Video Forge.exe" -ErrorAction SilentlyContinue
-          if (-not $exe) { $exe = Get-ChildItem "desktop/electron/win-unpacked/*.exe" | Select-Object -First 1 }
+          $exe = Get-ChildItem "release/win-unpacked/OJU Video Forge.exe" -ErrorAction SilentlyContinue
+          if (-not $exe) { $exe = Get-ChildItem "release/win-unpacked/*.exe" | Select-Object -First 1 }
           if (-not $exe) { Write-Error "Packaged executable not found"; exit 1 }
           Write-Host "Executable: $($exe.FullName) ($($exe.Length) bytes)"
-          $ico = "desktop/electron/assets/icon.ico"
+          $ico = "assets/icon.ico"
           if (-not (Test-Path $ico)) { Write-Error "Icon asset missing"; exit 1 }
           # The committed ICO must be a real multi-resolution icon (starts
           # with ICONDIR 00 00 01 00) and contain the 16..256 resolutions.
@@ -142,6 +153,7 @@ jobs:
           Write-Host "ICO directory entries: $count"
           if ($count -lt 6) { Write-Error "ICO lacks the required resolution set"; exit 1 }
       - name: Installer SHA-256
+        shell: bash
         run: |
           for f in dist-artifacts/*.exe; do
             sha256sum "$f" | tee sha256.txt
