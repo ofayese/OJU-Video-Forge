@@ -21,15 +21,23 @@
  * The scheme must be registered as privileged BEFORE app `ready`.
  */
 
-const { protocol, net } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
+// Electron is required lazily: the pure decision functions in this module
+// (path resolution, method/URL checks, origin validation) must be importable
+// in a headless test runner where the Electron binary is not installed. Only
+// the handler-registration and forwarding paths need the real binding.
+function electronBinding() {
+  // eslint-disable-next-line global-require
+  return require('electron');
+}
 const {
   APP_SCHEME, APP_HOST, filterRequestHeaders, filterResponseHeaders,
   MAX_PROXY_REQUEST_BYTES,
 } = require('./security');
 
 function registerAppScheme() {
+  const { protocol } = electronBinding();
   protocol.registerSchemesAsPrivileged([
     {
       scheme: APP_SCHEME,
@@ -192,6 +200,7 @@ async function proxyToBackend(request, backendBaseUrl) {
       // Required by the fetch spec when streaming a request body.
       ...(hasBody && requestBody ? { duplex: 'half' } : {}),
     });
+    const { net } = electronBinding();
     const response = await net.fetch(forwarded);
     const headers = filterResponseHeaders(response.headers);
     return new Response(response.body, {
@@ -243,6 +252,7 @@ function validateBackendOriginStructure(backendBaseUrl) {
  * @param {() => string} getBackendBaseUrl returns the active backend origin
  */
 function registerAppProtocol(rendererRoot, getBackendBaseUrl = () => '') {
+  const { protocol } = electronBinding();
   protocol.handle(APP_SCHEME, async (request) => {
     let parsed;
     try {
@@ -264,6 +274,7 @@ function registerAppProtocol(rendererRoot, getBackendBaseUrl = () => '') {
     }
     try {
       // net.fetch on a file URL streams bytes with correct range support.
+      const { net } = electronBinding();
       return await net.fetch(pathToFileURL(filePath).toString());
     } catch {
       return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
