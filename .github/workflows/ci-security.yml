@@ -73,8 +73,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
-      - name: Log in to GHCR with owner token
-        run: echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Log in to GHCR with owner token (skipped when unavailable, e.g. Dependabot)
+        # Dependabot-triggered runs cannot read repository secrets (GitHub security
+        # policy), so GHCR_TOKEN is empty there. An empty `docker login` fails the
+        # whole job and cascades into a misleading missing-SBOM failure. The
+        # narration pull downstream already falls back to a source build when
+        # GHCR is unavailable, and the SBOM/vulnerability scans still run in full.
+        # So login is attempted only when a token is actually present; the
+        # security gate is not weakened, it simply runs unauthenticated.
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -n "${GHCR_TOKEN}" ]; then
+            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          else
+            echo "INFO: no GHCR_TOKEN available (e.g. Dependabot run); continuing without registry login (narration pull will fall back to source build)"
+          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
