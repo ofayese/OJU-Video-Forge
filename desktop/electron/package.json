@@ -1,0 +1,80 @@
+{
+  "name": "oju-video-forge-desktop",
+  "version": "0.1.0",
+  "description": "OJU Video Forge Windows Desktop Application",
+  "author": {
+    "name": "OJU Video Forge"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "icons": "node scripts/build-desktop-icons.js",
+    "stage": "node scripts/stage-renderer.js",
+    "start": "electron .",
+    "test": "node --test test/",
+    "prepack": "npm run icons && npm run stage",
+    "pack": "npm run prepack && electron-builder --dir",
+    "build": "npm run prepack && electron-builder --win nsis --x64",
+    "build:msi": "npm run prepack && electron-builder --win msi --x64"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "electron": "^33.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.ojuvideoforge.desktop",
+    "productName": "OJU Video Forge",
+    "copyright": "Copyright © 2026 OJU Video Forge",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "extraMetadata": {
+      "main": "main.js"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "${productName}-${version}-setup.${ext}",
+      "signtoolOptions": {
+        "publisherName": "OJU Video Forge"
+      }
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OJU Video Forge",
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "uninstallDisplayName": "OJU Video Forge",
+      "artifactName": "${productName}-${version}-setup.${ext}"
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

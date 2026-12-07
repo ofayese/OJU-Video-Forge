@@ -16,6 +16,8 @@ import { AuthenticatedReview, ReviewPanel } from "./ReviewPanel";
 import { NarrationWorkspace } from "./NarrationWorkspace";
 import { ProjectDeliverables } from "./ProjectDeliverables";
 import { ReviewQueue } from "./ReviewQueue";
+import { DesktopChrome } from "../desktop/DesktopChrome";
+import { isDesktop } from "../desktop/bridge";
 
 const ACTIVE = new Set(["queued", "dispatch_pending", "running", "verifying"]);
 const errorText = (error: unknown) => error instanceof Error ? error.message : "Request failed.";
@@ -70,8 +72,12 @@ export function App() {
     try { if (token) await api.logout(token); } catch { /* Local sign-out is unconditional. */ }
   }
   return session
-    ? <Workspace key={session.token} {...session} onLogout={() => void logout()} />
+    ? <>
+      {isDesktop() && <DesktopChrome />}
+      <Workspace key={session.token} {...session} onLogout={() => void logout()} />
+    </>
     : <>
+      {isDesktop() && <DesktopChrome />}
       <LoginScreen error={error} onAuthenticate={authenticate} />
       <details><summary>Local service-token review bridge</summary><ReviewPanel /></details>
     </>;
