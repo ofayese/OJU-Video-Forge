@@ -20,31 +20,37 @@
  *   3. Keep `staging`/channel controls behind explicit user action.
  */
 
-const { validateBackendUrl } = require('../src/config');
-
 /**
  * Validate an update feed URL. Feeds must be HTTPS unless the operator has
- * explicitly enabled insecure HTTP for local development testing.
+ * explicitly enabled insecure HTTP for local development testing. Unlike a
+ * backend origin, an update feed may include a path prefix.
  * @returns {{ ok: boolean, reason?: string, url?: string }}
  */
 function validateUpdateFeedUrl(value, { allowInsecureHttp = false } = {}) {
   if (typeof value !== 'string' || value.trim() === '') {
     return { ok: false, reason: 'No update feed is configured.' };
   }
-  // Reuse the hardened backend URL validator (scheme/credentials/path rules).
-  const check = validateBackendUrl(value, { allowInsecureHttp });
-  if (!check.ok) return check;
-  // Updates additionally require HTTPS in every non-loopback configuration.
   let parsed;
   try {
-    parsed = new URL(check.url);
+    parsed = new URL(value.trim());
   } catch {
     return { ok: false, reason: 'Update feed URL does not parse.' };
+  }
+  if (!['https:', 'http:'].includes(parsed.protocol) || !parsed.hostname) {
+    return { ok: false, reason: 'Update feed URL must be an HTTP(S) URL with a hostname.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'Update feed URL must not contain credentials.' };
   }
   if (parsed.protocol !== 'https:' && !allowInsecureHttp) {
     return { ok: false, reason: 'Update feed must use https://.' };
   }
-  return { ok: true, url: check.url };
+  // Normalize a bare origin to remove the implicit trailing slash; a path
+  // prefix (e.g. /feed/) is preserved verbatim.
+  const url = parsed.pathname === '/' || parsed.pathname === ''
+    ? parsed.origin
+    : parsed.toString();
+  return { ok: true, url };
 }
 
 /**

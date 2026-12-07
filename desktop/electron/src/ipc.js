@@ -60,7 +60,10 @@ function registerIpcHandlers(ctx) {
 
   ipcMain.handle(IPC_CHANNELS.CONFIG_SET, async (_event, patch) => {
     const previous = configStore.get();
-    const next = configStore.update(patch || {});
+    const preferencePatch = patch && typeof patch === 'object' ? { ...patch } : {};
+    // Process-launch commands are privileged main-process settings, not renderer preferences.
+    delete preferencePatch.localStartCommand;
+    const next = configStore.update(preferencePatch);
     if (previous.mode !== next.mode || previous.remoteBaseUrl !== next.remoteBaseUrl
       || previous.localBaseUrl !== next.localBaseUrl) {
       await refreshBackendStatus({ force: true });

@@ -75,9 +75,23 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   'cross-origin-embedder-policy', 'cross-origin-resource-policy',
 ]);
 
+function toHeaderEntries(headers) {
+  if (!headers) return [];
+  // Fetch Headers (used by the proxy) is not a plain record. Read its
+  // normalized header pairs before falling back to iterable pairs/records.
+  if (typeof headers.entries === 'function') {
+    return [...headers.entries()];
+  }
+  if (typeof headers[Symbol.iterator] === 'function') {
+    return [...headers];
+  }
+  // Keep support for callers that supply ordinary header objects.
+  return Object.entries(headers);
+}
+
 function filterRequestHeaders(headers) {
   const filtered = {};
-  for (const [name, value] of Object.entries(headers || {})) {
+  for (const [name, value] of toHeaderEntries(headers)) {
     const lower = name.toLowerCase();
     if (HOP_BY_HOP_HEADERS.has(lower)) continue;
     // Prevent header-injection via folded values in forwarded metadata.
@@ -88,7 +102,7 @@ function filterRequestHeaders(headers) {
 
 function filterResponseHeaders(headers) {
   const filtered = {};
-  for (const [name, value] of Object.entries(headers || {})) {
+  for (const [name, value] of toHeaderEntries(headers)) {
     if (STRIPPED_RESPONSE_HEADERS.has(name.toLowerCase())) continue;
     filtered[name] = Array.isArray(value)
       ? value.map((item) => String(item).replace(/[\r\n\0]/g, ' '))

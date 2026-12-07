@@ -33,7 +33,10 @@ function signingConfigured(env = process.env) {
   );
 }
 
-function signWithSigntool(file, env) {
+function signWithSigntool(targetPath, env) {
+  if (typeof targetPath !== 'string' || !targetPath) {
+    throw new Error(`Invalid sign target: expected file path string, got ${typeof targetPath}`);
+  }
   const timestampServer = env.OVF_SIGNING_TIMESTAMP_URL || DEFAULT_TIMESTAMP_SERVER;
   const args = [
     'sign',
@@ -49,25 +52,26 @@ function signWithSigntool(file, env) {
   if (env.OVF_SIGNING_DESCRIPTION) {
     args.push('/d', env.OVF_SIGNING_DESCRIPTION);
   }
-  args.push(file);
+  args.push(targetPath);
   const result = spawnSync('signtool', args, { stdio: 'inherit' });
   if (result.error || result.status !== 0) {
-    throw new Error(`signtool failed (exit ${result.status ?? 'unknown'}) for ${file}`);
+    throw new Error(`signtool failed (exit ${result.status ?? 'unknown'}) for ${targetPath}`);
   }
 }
 
 /** electron-builder custom sign hook. */
-function sign(file, _target, _arch, _options) {
+function sign(configuration, _target, _arch, _options) {
   const env = process.env;
   if (!signingConfigured(env)) {
     // Owner decision required: no certificate is provisioned. Leave the
     // artifact unsigned and say so; never fabricate a signature.
     console.warn('[sign] No signing certificate configured '
       + '(OVF_SIGNING_PFX_PATH or OVF_SIGNING_CERT_THUMBPRINT). '
-      + `Leaving unsigned: ${typeof file === 'string' ? file : 'signable artifact'}`);
+      + `Leaving unsigned: ${typeof configuration === 'string' ? configuration : 'signable artifact'}`);
     return;
   }
-  signWithSigntool(file, env);
+  const targetPath = configuration?.path ?? (typeof configuration === 'string' ? configuration : undefined);
+  signWithSigntool(targetPath, env);
 }
 
 module.exports = { sign, signingConfigured, DEFAULT_TIMESTAMP_SERVER };

@@ -14,7 +14,7 @@ import type {
  * the web application never mounts it. It deliberately holds no credentials —
  * the bearer session stays in the web app's memory.
  */
-export function DesktopChrome({ onMenuAction }: { onMenuAction?: (action: DesktopMenuAction) => void }) {
+export function DesktopChrome({ onMenuAction, session }: { onMenuAction?: (action: DesktopMenuAction) => void; session?: { token: string } }) {
   const bridge = getDesktopBridge();
   const [status, setStatus] = useState<DesktopBackendStatus | null>(null);
   const [config, setConfig] = useState<DesktopConfig | null>(null);
@@ -44,6 +44,18 @@ export function DesktopChrome({ onMenuAction }: { onMenuAction?: (action: Deskto
     setStatus(value);
   }, [bridge]);
 
+  // Route desktop-chrome action buttons through the same menu-action path the
+  // native menu (Ctrl+N/O/E) uses. The real create/open/export behavior lives
+  // in the Workspace component; the chrome never invents project records.
+  function handleAction(action: DesktopMenuAction) {
+    if (!session) return;
+    onMenuAction?.(action);
+  }
+
+  const handleNewClick = session ? () => handleAction("new-project") : undefined;
+  const handleOpenClick = session ? () => handleAction("open-project") : undefined;
+  const handleExportClick = session ? () => handleAction("export") : undefined;
+
   if (!bridge) return null;
 
   const online = status?.state === "online";
@@ -65,8 +77,33 @@ export function DesktopChrome({ onMenuAction }: { onMenuAction?: (action: Deskto
         <div className="ovf-desktop-recent">
           <span>Recent:</span>
           <ul>{recent.slice(0, 5).map((project) => (
-            <li key={project.id}>{project.name}</li>
+            <li key={project.id}>
+              {session ? (
+                <a href="#open-project:" className="nav-link">
+                  {project.name} — Open
+                </a>
+              ) : (
+                <span title="Sign in to open recent projects">{project.name}</span>
+              )}
+            </li>
           ))}</ul>
+        </div>
+      )}
+      {session ? (
+        <nav aria-label="Workspace actions" className="ovf-desktop-actions">
+          <button type="button" className="primary-button" onClick={handleNewClick}>
+            New Project (Ctrl+N)
+          </button>
+          <button type="button" className="secondary-button" onClick={handleOpenClick}>
+            Open Project (Ctrl+O)
+          </button>
+          <button type="button" className="quiet-button" onClick={handleExportClick}>
+            Export (Ctrl+E)
+          </button>
+        </nav>
+      ) : (
+        <div className="ovf-desktop-auth-notice">
+          <span>Sign in to create, open, and export projects.</span>
         </div>
       )}
       {showSettings && config && (
@@ -108,7 +145,7 @@ function SettingsDialog({ config, onChange, onClose }: {
       const result = await bridge.testBackend(url);
       if (result.ok && result.report) {
         const version = result.report.identity?.version ? ` (API ${result.report.identity.version})` : "";
-        setTestResult(`Reachable${version}${result.report.https ? ", TLS verified" : ""}.`);
+        setTestResult(`Reachable${version}.`);
       } else {
         setTestResult(result.reason || result.report?.error || "Backend unreachable.");
       }

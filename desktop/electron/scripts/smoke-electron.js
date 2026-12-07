@@ -95,9 +95,11 @@ app.whenReady().then(async () => {
   });
   mainRef.win = win;
 
+  const rendererWarnings = [];
   const rendererErrors = [];
   win.webContents.on('console-message', (_event, level, message) => {
-    if (level >= 2) rendererErrors.push(message); // warning+ from renderer
+    if (level === 2) rendererWarnings.push(message);
+    if (level >= 3) rendererErrors.push(message);
   });
   win.webContents.on('render-process-gone', (_e, details) => fail(`renderer crashed: ${details.reason}`));
 
@@ -139,8 +141,12 @@ app.whenReady().then(async () => {
   fs.writeFileSync(SHOT, image.toPNG());
   console.log(`SMOKE SCREENSHOT: ${SHOT}`);
 
+  if (rendererWarnings.length) {
+    console.warn('Renderer warnings:', rendererWarnings.slice(0, 10));
+  }
   if (rendererErrors.length) {
-    console.error('Renderer warnings/errors:', rendererErrors.slice(0, 10));
+    console.error('Renderer errors:', rendererErrors.slice(0, 10));
+    return fail(`${rendererErrors.length} renderer error(s) detected`);
   }
 
   console.log('SMOKE PASS');

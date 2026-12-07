@@ -127,9 +127,10 @@ async function proxyToBackend(request, backendBaseUrl) {
       { status: 502, headers: { 'content-type': 'application/json' } },
     );
   }
-  // The backend origin is fixed by validated configuration, never by the
-  // request; the renderer can only choose an API path, not a destination.
-  if (!isSafeBackendOrigin(backendBaseUrl)) {
+  // The backend origin comes from configuration, never from the request; the
+  // renderer can only choose an API path, not a destination. This structural
+  // URL check does not establish that the destination is safe to contact.
+  if (!validateBackendOriginStructure(backendBaseUrl).ok) {
     return new Response(JSON.stringify({ detail: 'Backend origin is not allowed.' }), {
       status: 502,
       headers: { 'content-type': 'application/json' },
@@ -139,8 +140,12 @@ async function proxyToBackend(request, backendBaseUrl) {
   const target = `${backendBaseUrl.replace(/\/+$/, '')}${incoming.pathname}${incoming.search}`;
   const hasBody = !['GET', 'HEAD'].includes(request.method);
   if (hasBody) {
-    const length = Number(request.headers.get('content-length'));
-    if (Number.isFinite(length) && length > MAX_PROXY_REQUEST_BYTES) {
+    const contentLength = request.headers.get('content-length');
+    // Content-Length is only an early-rejection hint. A missing header must
+    // not be interpreted as a zero-length body; the stream is always capped
+    // below using the bytes actually received.
+    const length = contentLength === null ? null : Number(contentLength);
+    if (length !== null && Number.isFinite(length) && length > MAX_PROXY_REQUEST_BYTES) {
       return new Response(JSON.stringify({ detail: 'Request body exceeds the desktop proxy limit.' }), {
         status: 413,
         headers: { 'content-type': 'application/json' },
@@ -148,13 +153,44 @@ async function proxyToBackend(request, backendBaseUrl) {
     }
   }
   try {
+    let requestBody;
+    if (hasBody && request.body) {
+      const reader = request.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength > MAX_PROXY_REQUEST_BYTES - totalBytes) {
+          // Cancellation is best-effort; do not let a cancellation failure
+          // turn an oversized request into a backend-unreachable response.
+          try {
+            await reader.cancel();
+          } catch {
+            // The request is rejected below regardless.
+          }
+          return new Response(JSON.stringify({ detail: 'Request body exceeds the desktop proxy limit.' }), {
+            status: 413,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        chunks.push(value);
+        totalBytes += value.byteLength;
+      }
+      requestBody = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        requestBody.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    }
     const forwarded = new Request(target, {
       method: request.method,
       headers: filterRequestHeaders(request.headers),
-      body: hasBody ? request.body : undefined,
+      body: requestBody,
       redirect: 'manual',
       // Required by the fetch spec when streaming a request body.
-      ...(hasBody ? { duplex: 'half' } : {}),
+      ...(hasBody && requestBody ? { duplex: 'half' } : {}),
     });
     const response = await net.fetch(forwarded);
     const headers = filterResponseHeaders(response.headers);
@@ -172,15 +208,13 @@ async function proxyToBackend(request, backendBaseUrl) {
 }
 
 /**
- * The backend origin must be http(s), origin-only, and must never name a
- * loopback or private-network target unless it is an explicit loopback
- * configured by the user for local development. The configured backend is
- * the only proxy destination: this check is what keeps a compromised
- * renderer (or a tampered config file) from turning the proxy into an SSRF
- * / private-network pivot.
+ * Structurally validate the configured backend URL as an HTTP(S) origin
+ * without credentials, path, query, or fragment. This is not a destination
+ * safety or SSRF guard: it does not resolve hostnames or block loopback,
+ * private, or link-local destinations. Only configure trusted backend URLs.
  * @returns {{ ok: boolean, reason?: string }}
  */
-function isSafeBackendOrigin(backendBaseUrl) {
+function validateBackendOriginStructure(backendBaseUrl) {
   if (!backendBaseUrl) return { ok: false, reason: 'no backend configured' };
   let parsed;
   try {
@@ -244,7 +278,7 @@ module.exports = {
   contentTypeFor,
   isApiPath,
   isProxyableRequest,
-  isSafeBackendOrigin,
+  validateBackendOriginStructure,
   proxyToBackend,
   MIME_TYPES,
 };

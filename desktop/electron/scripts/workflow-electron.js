@@ -126,12 +126,12 @@ app.whenReady().then(async () => {
 
     if (!['awaiting_review','approved'].includes(job.status)) {
       report.error = 'job did not reach a reviewable state: ' + job.status;
-      return report;
+      return { report, cleanupToken: token };
     }
 
     const art = await fetch(base + '/v1/jobs/' + job.id + '/artifact', { headers: auth });
     report.steps.push(['download_artifact', art.status]);
-    if (!art.ok) { report.error = 'artifact download failed ' + art.status; return report; }
+    if (!art.ok) { report.error = 'artifact download failed ' + art.status; return { report, cleanupToken: token }; }
     const buf = await art.arrayBuffer();
     report.artifactBytes = buf.byteLength;
     const digest = await crypto.subtle.digest('SHA-256', buf);
@@ -156,13 +156,15 @@ app.whenReady().then(async () => {
     const projects = await j(relist);
     report.persistedProjects = Array.isArray(projects) ? projects.length : (projects.projects ? projects.projects.length : 0);
 
-    report.token = token; // returned only so the harness can log out cleanly
-    return report;
+    return { report, cleanupToken: token };
   })()`;
 
   let report;
+  let cleanupToken;
   try {
-    report = await win.webContents.executeJavaScript(script, true);
+    const workflowResult = await win.webContents.executeJavaScript(script, true);
+    report = workflowResult.report;
+    cleanupToken = workflowResult.cleanupToken;
   } catch (error) {
     return fail(`workflow script threw: ${error.stack || error.message}`);
   }
@@ -194,9 +196,9 @@ app.whenReady().then(async () => {
     && report.persistedProjects >= 1;
 
   // Clean up the disposable session (logout) — best effort.
-  if (report.token) {
+  if (cleanupToken) {
     try {
-      await win.webContents.executeJavaScript(`fetch('/v1/auth/session', { method: 'DELETE', headers: { Authorization: 'Bearer ${report.token}' } }).then(r => r.status)`);
+      await win.webContents.executeJavaScript(`fetch('/v1/auth/session', { method: 'DELETE', headers: { Authorization: 'Bearer ${cleanupToken}' } }).then(r => r.status)`);
     } catch { /* ignore */ }
   }
 

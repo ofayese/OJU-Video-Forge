@@ -17,7 +17,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  isProxyableRequest, isSafeBackendOrigin, proxyToBackend, isApiPath,
+  isProxyableRequest, validateBackendOriginStructure, proxyToBackend, isApiPath,
 } = require('../src/protocol');
 const {
   filterRequestHeaders, filterResponseHeaders,
@@ -52,27 +52,27 @@ test('isProxyableRequest rejects non-app-origin and malformed URLs', () => {
   assert.equal(isProxyableRequest({ method: 'GET', url: 'not a url' }), false);
 });
 
-test('isSafeBackendOrigin accepts clean http(s) origins only', () => {
-  assert.deepEqual(isSafeBackendOrigin('https://api.example.com'), { ok: true });
-  assert.deepEqual(isSafeBackendOrigin('http://127.0.0.1:8000'), { ok: true });
+test('validateBackendOriginStructure accepts clean http(s) origins only', () => {
+  assert.deepEqual(validateBackendOriginStructure('https://api.example.com'), { ok: true });
+  assert.deepEqual(validateBackendOriginStructure('http://127.0.0.1:8000'), { ok: true });
 });
 
-test('isSafeBackendOrigin rejects non-http schemes (file, ftp, ws)', () => {
+test('validateBackendOriginStructure rejects non-http schemes (file, ftp, ws)', () => {
   for (const url of ['file:///C:/Windows', 'ftp://10.0.0.5', 'ws://10.0.0.5:9000']) {
-    assert.equal(isSafeBackendOrigin(url).ok, false, url);
+    assert.equal(validateBackendOriginStructure(url).ok, false, url);
   }
 });
 
-test('isSafeBackendOrigin rejects credentials, paths, and query/fragment', () => {
-  assert.equal(isSafeBackendOrigin('https://user:pass@api.example.com/').ok, false);
-  assert.equal(isSafeBackendOrigin('https://api.example.com/v1/').ok, false);
-  assert.equal(isSafeBackendOrigin('https://api.example.com/?next=http://x').ok, false);
+test('validateBackendOriginStructure rejects credentials, paths, and query/fragment', () => {
+  assert.equal(validateBackendOriginStructure('https://user:pass@api.example.com/').ok, false);
+  assert.equal(validateBackendOriginStructure('https://api.example.com/v1/').ok, false);
+  assert.equal(validateBackendOriginStructure('https://api.example.com/?next=http://x').ok, false);
 });
 
-test('isSafeBackendOrigin rejects empty and unparseable values', () => {
-  assert.equal(isSafeBackendOrigin('').ok, false);
-  assert.equal(isSafeBackendOrigin(null).ok, false);
-  assert.equal(isSafeBackendOrigin('not a url').ok, false);
+test('validateBackendOriginStructure rejects empty and unparseable values', () => {
+  assert.equal(validateBackendOriginStructure('').ok, false);
+  assert.equal(validateBackendOriginStructure(null).ok, false);
+  assert.equal(validateBackendOriginStructure('not a url').ok, false);
 });
 
 test('proxyToBackend refuses a non-app-origin request before any backend call', async () => {
@@ -139,6 +139,27 @@ test('filterResponseHeaders neutralizes CRLF in surviving response headers', () 
     'x-evil': ['safe\r\nSet-Cookie: session=hijacked'],
   });
   assert.doesNotMatch(String(output['x-evil']), /[\r\n]/);
+});
+
+test('filterRequestHeaders reads Fetch Headers instances, not just plain records', () => {
+  // Real bug this guards: Object.entries(new Headers(...)) is empty, so
+  // header filtering silently forwarded nothing and hop-by-hop headers from
+  // a real Request could reach the backend unfiltered.
+  const headers = new Headers();
+  headers.set('authorization', 'Bearer t');
+  headers.set('connection', 'keep-alive');
+  const forwarded = filterRequestHeaders(headers);
+  assert.equal(forwarded.authorization, 'Bearer t');
+  assert.equal(forwarded.connection === undefined, true);
+});
+
+test('filterResponseHeaders reads Fetch Headers instances', () => {
+  const headers = new Headers();
+  headers.set('content-type', 'application/json');
+  headers.set('set-cookie', 'x=1');
+  const output = filterResponseHeaders(headers);
+  assert.equal(output['content-type'], 'application/json');
+  assert.equal(output['set-cookie'] === undefined, true);
 });
 
 test('proxy request size limit is enforced at the declared constant', () => {

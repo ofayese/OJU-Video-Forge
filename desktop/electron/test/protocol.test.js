@@ -6,7 +6,7 @@ const path = require('path');
 
 const { resolveRequestPath, isApiPath, contentTypeFor } = require('../src/protocol');
 
-const ROOT = path.join('C:', 'app', 'renderer');
+const ROOT = path.resolve('app', 'renderer');
 
 test('isApiPath matches /v1 and /health prefixes', () => {
   assert.equal(isApiPath('/v1/projects'), true);

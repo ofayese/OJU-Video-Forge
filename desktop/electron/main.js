@@ -104,7 +104,8 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    if (!config.startMinimized) mainWindow.show();
+    mainWindow.show();
+    if (config.startMinimized) mainWindow.minimize();
   });
 
   // Lock top-level navigation to the app origin; send everything else out.

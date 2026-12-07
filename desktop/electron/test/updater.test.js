@@ -51,10 +51,19 @@ test('the production publish channel is intentionally not configured', () => {
 });
 
 test('the signing hook is a no-op without certificate configuration', () => {
-  const env = {};
-  assert.equal(signingConfigured(env), false);
-  // Must not throw and must not attempt any signing tool invocation.
-  assert.doesNotThrow(() => signHook('C:\\nonexistent\\app.exe', null, 'x64', {}, env));
+  const keys = ['OVF_SIGNING_PFX_PATH', 'OVF_SIGNING_PFX_PASSWORD', 'OVF_SIGNING_CERT_THUMBPRINT'];
+  const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of keys) delete process.env[key];
+    assert.equal(signingConfigured(process.env), false);
+    // Must not throw and must not attempt any signing tool invocation.
+    assert.doesNotThrow(() => signHook('C:\\nonexistent\\app.exe', null, 'x64', {}));
+  } finally {
+    for (const key of keys) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  }
 });
 
 test('signing hook reports configured when a PFX or thumbprint is present', () => {

@@ -39,11 +39,23 @@ function describeNetworkError(error) {
   return error && error.message ? error.message : 'The backend could not be reached.';
 }
 
-async function timedFetch(fetchImpl, url, options, timeoutMs) {
+async function timedFetch(fetchImpl, url, options, timeoutMs, consumeResponse = response => response) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer;
   try {
-    return await fetchImpl(url, { ...options, signal: controller.signal, redirect: 'error' });
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const timeoutError = new Error('Request timed out');
+        timeoutError.name = 'TimeoutError';
+        controller.abort();
+        reject(timeoutError);
+      }, timeoutMs);
+    });
+    const request = (async () => {
+      const response = await fetchImpl(url, { ...options, signal: controller.signal, redirect: 'error' });
+      return consumeResponse(response);
+    })();
+    return await Promise.race([request, deadline]);
   } catch (error) {
     if (error && error.name === 'AbortError') {
       const timeoutError = new Error('Request timed out');
@@ -87,13 +99,17 @@ async function probeBackend(baseUrl, { fetchImpl = globalThis.fetch, timeoutMs =
 
   // 2. Readiness — a 503 with a JSON body is still a valid answer (not ready yet).
   try {
-    const readyResponse = await timedFetch(fetchImpl, joinUrl(baseUrl, '/health/ready'), { method: 'GET' }, timeoutMs);
-    report.ready = readyResponse.status === 200;
-    try {
-      report.dependencies = await readyResponse.json();
-    } catch {
-      report.dependencies = null;
-    }
+    const readiness = await timedFetch(fetchImpl, joinUrl(baseUrl, '/health/ready'), { method: 'GET' }, timeoutMs, async response => {
+      let dependencies = null;
+      try {
+        dependencies = await response.json();
+      } catch {
+        // A missing or invalid body does not change the readiness status.
+      }
+      return { ready: response.status === 200, dependencies };
+    });
+    report.ready = readiness.ready;
+    report.dependencies = readiness.dependencies;
   } catch {
     // Readiness is optional for connectivity; a reachable backend that does not
     // expose it is still usable for authentication.
@@ -101,12 +117,12 @@ async function probeBackend(baseUrl, { fetchImpl = globalThis.fetch, timeoutMs =
 
   // 3. Identity + version from the OpenAPI document.
   try {
-    const schemaResponse = await timedFetch(fetchImpl, joinUrl(baseUrl, '/openapi.json'), { method: 'GET' }, timeoutMs);
-    if (schemaResponse.ok) {
-      const schema = await schemaResponse.json();
+    report.identity = await timedFetch(fetchImpl, joinUrl(baseUrl, '/openapi.json'), { method: 'GET' }, timeoutMs, async response => {
+      if (!response.ok) return null;
+      const schema = await response.json();
       const info = schema && schema.info ? schema.info : {};
-      report.identity = { title: info.title, version: info.version };
-    }
+      return { title: info.title, version: info.version };
+    });
   } catch {
     report.identity = null;
   }
