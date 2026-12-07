@@ -637,3 +637,85 @@ passed on head `bc98eb901f9e8f3544f0f704aff61b21bc6d2f3b` with
 - The nine outstanding production owner decisions and production backend
   deployment remain **PRODUCTION_DEPLOYMENT_BLOCKED**, independent of this
   desktop milestone.
+
+# Milestone 5 (2026-12-07): Electron modernization, Windows acceptance, release prep
+
+Baseline at start: main `a40eb6e`; PR #96 MERGED; desktop 76 passing; 12 CI
+checks passing; open PR #97 (Electron 33 → 42); `DESKTOP_MILESTONE_4_INTEGRATED`.
+
+## Electron 42 evaluation and adoption
+
+Dependabot PR #97 proposed `electron ^33.0.0 → ^42.11.16` (Chromium 148,
+Node 24.19.0). It was **not merged as-is**; its intent was validated and adopted
+on this milestone's own branch:
+
+- Breaking-change review of Electron 34–42: the only relevant changes are
+  session preload APIs, `dialog` defaultPath defaulting to Downloads (41),
+  `ProtocolResponse.session` null removal (36/37), and `plugin-crashed` removal
+  (38). This app uses none of those: it relies on `protocol.handle` + `net.fetch`,
+  `contextBridge` (no `ipcRenderer` exposure over the bridge), structured-clone
+  IPC (Electron 8+), `sandbox` + `contextIsolation`, and `dialog`/`Notification`.
+  No application code changes were required.
+- Real-runtime validation (not just unit tests):
+  - `npm test` → **76 passed**, icon validation **5 passed**, production
+    `npm audit --omit=dev` → **0 vulnerabilities** (full graph 11 moderate, all
+    electron-builder build tooling — report-only, unchanged policy).
+  - `scripts/smoke-electron.js` under the real `electron 42.11.16` binary: the
+    React root mounted (3 children), `window.ovf` exposed all 17 bridge methods,
+    the strict CSP was applied, `ovf://app` served the staged renderer, no
+    renderer errors; the captured screenshot was inspected and rendered
+    correctly (dark theme, backend status bar, login card, security notice).
+  - electron-builder 26.18.0 packaged NSIS x64 from `electron=42.11.16`; the
+    produced `app.asar` contains `main.js`, `preload.js`, the staged renderer,
+    `assets/icon.ico`, and all `src/*` modules.
+
+## CI defect found and fixed (Dependabot)
+
+PR #97's `security / secrets-sbom-containers` check failed on every attempt
+(runs `47930857392`, rerun `47930857392`). The true cause was **not** the
+dependency bump: Dependabot-triggered runs use `Secret source: Dependabot` with
+read-only token permissions, so `secrets.GHCR_TOKEN` is empty and the
+`docker login ghcr.io` step failed, cascading into a misleading "required
+security evidence missing" error. The same check **passes** on main
+(`a40eb6e`, run `47932100365`) and every human push.
+
+Fix: the GHCR login runs only when `GHCR_TOKEN` is non-empty. The narration
+artifact pull already falls back to a source build when GHCR is unavailable, and
+the SBOM/Trivy/secret scans still run in full, so the security gate is **not
+weakened**; human/main runs (with the secret) are unchanged.
+
+## Windows acceptance and installer
+
+- Local installer built from the Electron-42 tree under electron-builder
+  26.18.0 (NSIS x64): `OJU Video Forge-0.1.0-setup.exe`,
+  **111,387,071 bytes**, SHA-256
+  **`F45847C2767FD52DF538A594A1CDA801F2D20AD0B996C172E06C24E2FAA33988`**.
+  (Build output redirected to `release-m5` because a locked
+  `release/win-unpacked.tmp/resources/default_app.asar` from prior attempts could
+  not be unlinked on this host; the same class of host file-lock seen in M4.)
+- Executable metadata: ProductName `OJU Video Forge`, FileVersion `0.1.0`.
+- Signature: **NotSigned** (`UNSIGNED_DEVELOPMENT_RELEASE_CANDIDATE`).
+- Interactive Windows acceptance (fresh install, login/logout, rendering,
+  start-menu/taskbar/DPI, light/dark, dialogs, upgrade, uninstall) was **not**
+  performed: no isolated interactive Windows test host was available in this
+  session. Headless evidence is the smoke run and packaged-artifact inspection
+  only. Interactive cases remain **UNTESTED**.
+
+## Signing and updates
+
+- Code signing remains **UNSIGNED**; the signing hook (`scripts/sign-if-configured.js`)
+  no-ops without a certificate and CI does not reference undefined secrets. Owner
+  prerequisite: a real Authenticode certificate / signing service + verified
+  publisher identity, SHA-256 signing, RFC 3161 timestamping.
+- Automatic updates remain **DISABLED**; `evaluateUpdatePolicy` stays disabled
+  without signing and a feed, and no publish channel is configured. No update
+  feed or release channel was enabled.
+
+## Local verification totals (this session)
+
+Desktop tests 76 / icons 5 / frontend tests 104 / frontend typecheck pass /
+ruff pass / repository validation pass / production audit 0 vulns.
+
+## Final classification
+
+See the closure of this section after merge (final main SHA, PR outcome).
