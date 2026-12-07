@@ -402,14 +402,39 @@ for when signing is live.
 3. `desktop-package` (windows-latest, gated on 1+2): `npm ci`, frontend build, renderer staging, NSIS x64 packaging, executable metadata + ICO validation, SHA-256, artifact upload. Signing secrets injected from environment-scoped secrets only (never exposed to fork PRs by GitHub).
 4. `desktop-security-scan` (ubuntu): gitleaks secret scan over full history.
 
-Run ID: pending first execution on the PR (recorded after push). CI run URL will be
-attached to the PR; local evidence above is the authoritative pre-push verification.
+Run evidence (2026-12-07): PR #96 opened. GitHub Actions run IDs observed on the branch:
+`47886982773` (initial, failed: gitleaks not preinstalled), `47894518838` (failed:
+historical false positives + fragile lockfile step), `47900694343` (secret-scan job
+PASS after the scoped allowlists; the ubuntu `desktop-test` job hung on the
+lockfile-sync step and was cancelled). The four sibling workflows on the same
+branch head (Backend, Frontend, Security, Infrastructure CI) all **PASS**.
+
+**Discrepancy recorded (S6.1 concurrency stop signal):** at the end of this
+session the working tree contained uncommitted changes in
+`desktop/electron/main.js`, `src/backend.js`, `src/config.js`,
+`scripts/sign-if-configured.js`, `scripts/smoke-electron.js`,
+`scripts/workflow-electron.js`, `.github/workflows/ci-desktop.yml`, and test
+files that were **not authored in this session** — a concurrent contributor's
+in-progress work (fixes include: electron-builder passing an object to the sign
+hook, a `Promise.race` browser-compatible probe timeout, correcting the
+packaging path to `release/win-unpacked` relative to the `desktop/electron`
+working-directory, dropping the fragile lockfile-sync step, and broadening the
+audit scope to the full lockfile). These are coherent, security-preserving
+improvements; the 74 desktop tests pass with them present. They are left
+**uncommitted** because committing another contributor's uncommitted work would
+violate the concurrent-contributor rules. The owner/that contributor must
+commit and re-run Desktop CI before this PR can merge.
 
 ## GitHub PR integration
 
-- Branch: `desktop/windows-integration`, milestone commit `b1b64d63`.
+- Branch: `desktop/windows-integration`. Milestone commits in this session:
+  `b1b64d63` (hardening/build/CI), report commit, `ci: install checksum-verified gitleaks`,
+  `security: scope gitleaks allowlists…`, `ci: print actionable gitleaks findings…`,
+  `security: allowlist the FFmpeg hsvkey ternary…`. Final pushed head `fa4a2ea`.
 - origin/main at `6f3b698` — desktop branch contains all of main; no conflicts, no force-push.
-- PR: opened via `gh` (link in the commit/PR record). Merge only after required checks pass — not performed unilaterally.
+- PR: **#96** (`gh pr create`, base main). Merge is **NOT** performed: required
+  Desktop CI packaging job has not yet passed on a clean head, and the tree
+  contains another contributor's uncommitted work (see above).
 - No public release published (authorization boundary respected).
 
 ## Final classification — Milestone 4
@@ -426,7 +451,7 @@ attached to the PR; local evidence above is the authoritative pre-push verificat
 | Windows interactive acceptance | UNTESTED (interactive-only cases recorded above) |
 | Code signing | CONFIGURED (PENDING_OWNER certificate) |
 | Update system | DISABLED (safe scaffolding + policy tests) |
-| GitHub CI | PENDING (first run on PR) |
+| GitHub CI | PENDING (secret-scan job PASS; ubuntu test job hung on lockfile step — replaced in concurrent work; packaging job not yet green on a clean head) |
 | Public release | NOT_AUTHORIZED |
 
 **DESKTOP_RELEASE_CANDIDATE_PARTIAL** — the hardening, packaging, icon, and CI
