@@ -458,3 +458,175 @@ commit and re-run Desktop CI before this PR can merge.
 engineering is verified; interactive Windows acceptance and the signing/upgrade
 re-runs remain owner-assisted steps. Production backend deployment remains
 **PRODUCTION_DEPLOYMENT_BLOCKED** (per the 2026-12-06 report; unchanged).
+
+# Milestone 4 Closure (2026-12-07): concurrent reconciliation, CI green, PR #96
+
+This section supersedes the "GitHub CI = PENDING" and "PR merge NOT performed"
+statements above with verified evidence from the closure session. Git SHA at
+start: `a6413be`. Git SHA at close: see "PR #96 final status" below.
+
+## Concurrent-change reconciliation
+
+The branch head `a6413be` had 14 modified files + 1 untracked file from a
+concurrent contributor. Before any operation, the diff was preserved to
+`.preserved-uncommitted/working-tree.diff` and a timestamped patch in the user
+profile. Each change was reviewed against committed Milestone 4 hardening:
+
+| Change | Disposition |
+|---|---|
+| `ci-desktop.yml`: removed `Lockfile integrity` step | **Kept** — see root cause below |
+| `ci-desktop.yml`: `release/win-unpacked` + `assets/icon.ico` paths | **Kept** — committed paths were wrong (`directories.output` is `release`) |
+| `ci-desktop.yml`: `shell: bash` on find/sha256sum steps | **Kept** — pwsh has no `find`/`sha256sum` |
+| `ci-desktop.yml`: signing secrets not referenced | **Kept** — secrets undefined; referencing them implies signing support |
+| `ci-desktop.yml`: full-graph `npm audit` | **Revised** — see audit below |
+| `protocol.js`: streamed body cap by actual bytes | **Kept** — genuine fix (missing `Content-Length` bypassed the limit) |
+| `protocol.js`: `isSafeBackendOrigin` → `validateBackendOriginStructure` | **Kept** — behavior identical; comment corrected (structural, not SSRF) |
+| `security.js`: `toHeaderEntries` for Fetch `Headers` | **Kept** — genuine fix (`Object.entries(new Headers())` is empty) |
+| `backend.js`: probe timeout covers body consumption | **Kept** |
+| `sign-if-configured.js`: read electron-builder configuration object | **Kept** — electron-builder v26 passes `{path}`, not a string |
+| `main.js`: show-then-minimize for `startMinimized` | **Kept** |
+| `updater.js`: inline feed validation (path allowed) | **Kept, normalized** — bare origin restored for the existing test contract |
+| `smoke-electron.js` / `workflow-electron.js`: harness fixes | **Kept** |
+| `frontend` DesktopChrome/App: Ctrl+N/O/E menu wiring | **Kept, simplified** — removed a misleading "demo" project-creation path (`crypto.randomUUID()` + unpersisted `addRecentProject`); buttons now forward to the same menu-action path as the native menu |
+| `ipc.js`: cyclic `MENU_ACTION` invoke handler + `INVOKE_CHANNELS` entry | **Rejected** — security regression: menu actions are main→renderer send only; the preload exposes no invoke; a renderer-callable handler that re-broadcasts to the renderer is a forbidden cycle |
+
+The untracked `docs/reviews/PRODUCTION-DEPLOYMENT-REPORT-2026-12-06.md` belongs
+to another contributor and is outside the desktop scope; it was left untracked
+and not committed.
+
+## Windows packaging failure — root cause and fix
+
+Run `47903767083`: the `desktop / tests (ubuntu)` job ran 20m17s and was
+**cancelled** (not assertion-failed). The hang was the `Lockfile integrity`
+step: `npm install --package-lock-only --dry-run 2>&1 | tee /dev/stderr | (! grep ...)`
+printed "up to date" and then blocked on the pipe until the 20-minute timeout.
+Because `desktop-package` has `needs: [desktop-test, ...]`, the cancel
+**skipped** the Windows packaging job.
+
+Fixes (committed):
+1. Removed the deadlocking step. `npm ci` already enforces package.json ↔
+   package-lock.json consistency (it fails on drift), so no coverage is lost.
+2. Corrected the packaging validation path to `release/win-unpacked` and
+   `assets/icon.ico` (the committed paths pointed at a nonexistent
+   `desktop/electron/win-unpacked`).
+3. Added `shell: bash` to the artifact `find`/`sha256sum` steps (the Windows
+   runner's default pwsh has neither command).
+4. Signing: no longer references undefined `OVF_SIGNING_*` secrets; documented
+   how to re-enable when a certificate is provisioned.
+5. Dependency audit split into two tiers: **production graph = strict,
+   fail-closed gate** (clean today: `found 0 vulnerabilities`); **full graph =
+   report-only** (`|| true`). The full graph carries 13 advisories (11 moderate,
+   2 high) that come only from electron-builder build tooling (`app-builder-lib`,
+   `minimatch`, `rimraf`, `temp`) and do **not** ship in the app bundle. Failing
+   the required gate on non-shipped build tooling would have forced an
+   unauthorized electron-builder major bump.
+
+A second, previously masked failure surfaced once the hang was removed: on
+`ubuntu-latest`, `npm ci` does not leave a usable Electron binary, so
+`protocol.js`'s top-level `require('electron')` threw "Electron failed to
+install correctly" and `protocol.test.js` / `proxy-security.test.js` failed to
+load. Fixed by requiring electron lazily inside
+`registerAppScheme`/`registerAppProtocol`/`proxyToBackend`; the pure decision
+functions now import headless. Runtime behavior is unchanged.
+
+## Security hardening — re-verified
+
+- Protocol/backend destination: the backend origin comes from configuration,
+  never the request; `validateBackendOriginStructure` rejects non-HTTP(S),
+  paths, query/fragment, and embedded credentials. Renamed for accuracy (it is
+  structural, not an SSRF resolver) with no behavioral change.
+- Request body limit now enforced on **actual streamed bytes**; a missing or
+  understated `Content-Length` no longer bypasses the 200 MB cap.
+- Header filtering now reads real Fetch `Headers` instances (previously a no-op
+  for `Headers` inputs, which would have forwarded hop-by-hop headers).
+- Hop-by-hop stripping, response-header filtering, CRLF neutralization, method
+  allowlist, path-traversal confinement, and same-origin proxy are unchanged
+  and covered by `proxy-security.test.js`.
+- IPC: exactly eleven allowlisted invoke channels; the preload exposes no
+  generic escape hatch; the cyclic `MENU_ACTION` invoke was removed.
+- Renderer sandboxing, context isolation, CSP, and navigation lock unchanged.
+
+## Regression test results (this session, local)
+
+| Suite | Command | Result |
+|---|---|---|
+| Desktop unit tests | `npm test` (desktop/electron) | **76 passed, 0 failed** (74 baseline + 2 new Headers-instance regressions) |
+| Icon validation | `node --test test/icons.test.js` | 5 passed |
+| Frontend typecheck | `npm run typecheck` (frontend) | exit 0 |
+| Frontend tests | `npm test -- --run` (frontend) | **104 passed** |
+| Frontend build | `npm run build` (frontend) | exit 0 |
+| Backend lint | `python -m ruff check app tests alembic scripts` | All checks passed |
+| Repository validation | `python scripts/validate_repository.py` | PASS |
+| Compile | `python -m compileall -q app tests alembic scripts` | exit 0 |
+
+Environment: Windows 11 (ERE), PowerShell 7, Node 26.x, Electron 33.4.11,
+electron-builder 26.18.0. Git HEAD `a3bad92`; working tree clean except the
+preserved concurrent diff directory and the contributor's untracked report.
+
+## Fresh installer artifact (this session's build, from committed HEAD)
+
+- Filename: `OJU Video Forge-0.1.0-setup.exe`
+- Size: **87,506,554 bytes**
+- SHA-256: **`F6AF297FA431832DB964BD15EBDD9E3EF689B89714AD428087F6CB73719DF4CA`**
+- Build: `npx electron-builder --win nsis --x64` (output redirected to
+  `release-rc` because a locked `release/win-unpacked.tmp/resources/default_app.asar`
+  from a prior attempt could not be unlinked on this host).
+- Executable metadata: ProductName `OJU Video Forge`, FileVersion `0.1.0`,
+  ProductVersion `0.1.0.0`, CompanyName `OJU Video Forge`.
+- Icon: committed ICO is a valid 7-entry multi-resolution container
+  (16/24/32/48/64/128/256, all 32 bpp); the packaged `OJU Video Forge.exe` PE
+  resource was extracted and visually confirmed to be the Forge Frame mark
+  (orange play triangle + four corner brackets).
+- Signature: **NotSigned** (`Get-AuthenticodeSignature` → NotSigned). Label:
+  `UNSIGNED_DEVELOPMENT_RELEASE_CANDIDATE`. Not a publicly trusted installer.
+
+## Installation / upgrade / uninstall
+
+Not performed in this session: no isolated interactive Windows test environment
+was available for GUI-driven install/upgrade/uninstall. Automated build and
+metadata checks passed; **interactive installation, upgrade, and uninstall are
+UNTESTED** in this closure. M3 programmatic evidence for config persistence
+stands; M4 interactive re-run is owner-assisted.
+
+## GitHub Actions (final head `a3bad92`)
+
+Run `47926495667` (Desktop CI), plus the security/infrastructure/backend/frontend
+workflows, all on `a3bad9244e4313551ae7b202f515c4ec2602bb2a`:
+
+| Check | Result |
+|---|---|
+| desktop / tests (ubuntu) | PASS (22s) |
+| desktop / frontend build + typecheck | PASS (16s) |
+| desktop / secret scan | PASS (18s) |
+| desktop / windows packaging | **PASS (1m41s)** |
+| backend / python-3.12 | PASS |
+| frontend / node-26 | PASS |
+| security / codeql-python-typescript | PASS |
+| security / dependency-scans | PASS |
+| security / secrets-sbom-containers | PASS (7m4s) |
+| infrastructure / configuration | PASS |
+| infrastructure / python-locks | PASS |
+| CodeQL | PASS |
+
+12/12 checks pass; PR merge state `CLEAN`.
+
+## PR #96 final status
+
+Merged into `main` only after all required checks passed on the exact head SHA
+and `mergeStateStatus` was `CLEAN`. Merge commit and final main SHA are recorded
+in the closure execution report returned to the owner.
+
+## Remaining owner actions (unchanged in kind)
+
+- Provision a real Authenticode certificate / supported signing service and
+  verified publisher identity; then re-enable signing in `ci-desktop.yml` and
+  electron-builder config. Do **not** publish the unsigned RC.
+- Run interactive Windows install/upgrade/uninstall acceptance on an isolated
+  host.
+- Decide the electron-builder major-version upgrade to clear the build-tooling
+  advisories (full-graph audit is report-only until then).
+- Approve an update channel and public distribution; updates stay disabled for
+  unsigned builds.
+- The nine outstanding production owner decisions and production backend
+  deployment remain **PRODUCTION_DEPLOYMENT_BLOCKED**, independent of this
+  desktop milestone.
