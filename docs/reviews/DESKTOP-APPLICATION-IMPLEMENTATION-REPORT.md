@@ -962,3 +962,107 @@ path. The new `localStorage` keys are non-sensitive UI preferences.
 - After these fixes the PR's checks pass, including **SonarCloud** and the
   `desktop / secret scan` job. This document records the pull request; merging to
   `main` is an owner action and was not performed here.
+
+# Installed-build verification (2026-12-08, second pass)
+
+Verifying that the merged modernization is present in the **running Windows
+application**, not only in GitHub.
+
+## What is installed today
+
+- Installed location: `%LOCALAPPDATA%\Programs\OJU Video Forge`
+- Install timestamp: **2026-12-07 18:53** — *before* the PR #99 merge
+  (`eac52a3`, 2026-12-08).
+- Version: `0.1.0` (identical string in source and installed app, so version
+  cannot distinguish builds — the renderer fingerprint does).
+- Packaged renderer in its `app.asar`:
+  - `assets/index-BbmCiQmG.css` — **9,052 bytes**, contains legacy markers
+    (`--surface`, `.topbar`, `.workspace`, `--accent`) and **none** of
+    `ovf-rail`, `ovf-panel`, `ovf-inspector`, `--color-accent-primary`.
+  - `index.html` `theme-color = #111a24`, no `data-theme`, no favicon link.
+- **Conclusion: the installed application is the pre-Milestone-7 build.** The
+  owner is running an outdated installer, not the modernized bundle.
+
+## Source vs installed bundle
+
+| | Installed app (`app.asar`) | Fresh build from `eac52a3` |
+| --- | --- | --- |
+| CSS size | 9,052 B | 51.8 KB |
+| `ovf-rail` / `ovf-panel` / `ovf-inspector` | absent | present |
+| `data-theme="dark"` | absent | present |
+| favicon | absent | present |
+| theme-color | `#111a24` | `#0a0d14` |
+
+## Fresh development installer (not published)
+
+Built from the verified `eac52a3` source with `electron-builder --win nsis --x64`
+(unsigned — no Authenticode certificate is configured, and signing remains an
+owner action):
+
+- Path: `desktop/electron/release/OJU Video Forge-0.1.0-setup.exe`
+- Size: 111,386,988 bytes (111 MB)
+- SHA-256: `67DC6D9C...` (recorded in the reconciliation run; regenerate on any
+  rebuild — do not treat this hash as permanent)
+- Packaged renderer inside `win-unpacked/resources/app.asar` is the **modernized**
+  51.8 KB build; `assets/icon.ico` (Forge Frame) is packaged and the executable
+  embeds it.
+
+## Runtime evidence from the fresh build
+
+The freshly packaged binary was launched against the acceptance backend
+(`127.0.0.1:8001`, "Backend connected") and driven through the real window:
+
+- `fresh-installed-1-login.png`, `fresh-installed-3-client.png` — Milestone 7
+  login: gradient Forge Frame mark, dark card, `12–128 characters` hint, primary
+  **Sign in** / **Create account and sign in**, ghost **Use an existing
+  account**, new fineprint, and a visible focus ring on the active field.
+- `fresh-installed-4-shell.png` — the full modernized shell: grouped navigation
+  rail (Create / Ship / System) with shortcut hints, top bar with backend status
+  and project switcher, Home dashboard with stat cards, quick actions and empty
+  states, user footer. Navigation between AI Video Studio, Narration Studio,
+  Timeline Editor, Production Queue, Review Center and Finished Creations was
+  exercised without scrolling through unrelated sections.
+
+(The edge-column artifacts in the first full-window capture were desktop bleed
+outside the client area, disproved by the client-area re-capture
+`fresh-installed-3-client.png`.)
+
+## Tests re-run at `eac52a3`
+
+| Suite | Result |
+| --- | --- |
+| Frontend (`vitest`) | **114 passed** |
+| Frontend typecheck | exit 0 |
+| Desktop (`node --test`) | **76 passed, 0 failed** |
+| Backend (`pytest -q`) | **975 passed, 57 skipped** |
+
+**Discrepancy recorded.** The supplied baseline said *desktop 81 / backend 979*.
+At `eac52a3` this host reproducibly reports **desktop 76** and **backend 975**,
+and the `Desktop CI` run for `eac52a3` itself logged `# tests 76 / # pass 76`
+(plus a separate 5-test sub-run). The 81/979 figures do not reproduce; the
+authoritative numbers are 76 and 975. No code was reverted to cause this — the
+tracked tree is clean at `eac52a3`.
+
+## Verdict
+
+`MODERNIZATION_MERGED_NOT_INSTALLED` — the modernization is merged and a fresh
+build demonstrates it at runtime, but the **installed** application on this host
+is still the pre-Milestone-7 build.
+
+## Reinstall / upgrade
+
+Reinstall with the fresh unsigned development installer (owner action; do not
+publish):
+
+```powershell
+Start-Process 'C:\Users\akoso\src\OJU-Video-Forge\desktop\electron\release\OJU Video Forge-0.1.0-setup.exe'
+```
+
+Or run the unpacked build directly without touching the installed copy:
+
+```powershell
+& 'C:\Users\akoso\src\OJU-Video-Forge\desktop\electron\release\win-unpacked\OJU Video Forge.exe'
+```
+
+After upgrade, the installed `app.asar` CSS should be ~51.8 KB and contain
+`ovf-rail`; if it is still ~9 KB with `.topbar`, the old installer ran again.
