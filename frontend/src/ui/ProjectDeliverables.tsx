@@ -292,54 +292,55 @@ export function DeliverablesView({ data, busy, error, actionError, action, appro
 }) {
   const items = data?.deliverables ?? [];
   const hasApproved = items.some((item) => item.delivery_ready);
-  return <section className="panel" aria-labelledby="deliverables-heading">
-    <div className="panel-heading">
-      <h2 id="deliverables-heading">Project Deliverables</h2>
-      <span className="count" aria-label={`${approvedCount} approved deliverables`}>{approvedCount}</span>
+  return <section className="ovf-panel" aria-labelledby="deliverables-heading">
+    <header className="ovf-panel-head">
+      <div className="ovf-panel-titles">
+        <h2 id="deliverables-heading">Project Deliverables</h2>
+        <p>{approvedCount} approved · {items.length} recorded output{items.length === 1 ? "" : "s"}</p>
+      </div>
+      {items.length > 0 && <div className="ovf-panel-action">
+        <button type="button" className="ovf-button ovf-button-secondary ovf-button-sm" onClick={onToggleHistory}>
+          {historyOpen ? "Show approved only" : `Show all outputs and history (${items.length})`}
+        </button>
+      </div>}
+    </header>
+    <div className="ovf-panel-body ovf-panel-pad-md ovf-stack-sm">
+      <p className="ovf-meta">Approved videos are ready to preview and download here — no Docker, command line, or file paths needed. Files are the exact stored artifacts; each download states its SHA-256 so you can verify integrity.</p>
+
+      {busy && <p role="status" className="ovf-muted">Loading deliverables…</p>}
+      {error && <div role="alert" className="ovf-notice ovf-notice-danger"><strong>{error}</strong></div>}
+
+      {!busy && !error && data && items.length === 0 && <div className="ovf-empty-state">
+        <p className="ovf-empty-title">No completed outputs yet</p>
+        <p className="ovf-empty-description">When a narration finishes and a reviewer approves it, it appears here automatically.</p>
+      </div>}
+
+      {!busy && !error && data && items.length > 0 && !hasApproved && <div className="ovf-empty-state">
+        <p className="ovf-empty-title">Nothing is approved yet</p>
+        <p className="ovf-empty-description">There is no final deliverable to hand out until a human reviewer approves one.</p>
+      </div>}
+
+      {data && data.excluded_count > 0 && <p className="ovf-meta">
+        {data.excluded_count} record(s) are withheld by the incident-exclusion safeguard and cannot be downloaded.
+      </p>}
+
+      {actionError && <div role="alert" className="ovf-notice ovf-notice-danger"><strong>{actionError}</strong></div>}
+
+      {visible.length > 0 && <div className="ovf-card-grid">
+        {visible.map((item) => <DeliverableCard
+          key={item.job_id}
+          item={item}
+          action={action}
+          detailOpen={detailFor === item.job_id}
+          preview={previewJobId === item.job_id ? preview : null}
+          onToggleDetail={() => onToggleDetail(item.job_id)}
+          onPreview={() => onPreview(item)}
+          onClosePreview={onClosePreview}
+          onDownload={(artifact) => onDownload(item, artifact)}
+          onPackage={() => onPackage(item)}
+        />)}
+      </div>}
     </div>
-    <p className="muted">
-      Approved videos are ready to preview and download here — no Docker, command line, or
-      file paths needed. Files are the exact stored artifacts; each download states its
-      SHA-256 so you can verify integrity.
-    </p>
-
-    {busy && <p role="status">Loading deliverables…</p>}
-    {error && <p role="alert" className="notice error">{error}</p>}
-
-    {!busy && !error && data && items.length === 0 && <p className="empty">
-      No completed outputs yet. When a narration finishes and a reviewer approves it, it
-      appears here automatically.
-    </p>}
-
-    {!busy && !error && data && items.length > 0 && !hasApproved && <p className="empty">
-      Nothing is approved yet, so there is no final deliverable to hand out.
-    </p>}
-
-    {data && data.excluded_count > 0 && <p className="fine-print">
-      {data.excluded_count} record(s) are withheld by the incident-exclusion safeguard and
-      cannot be downloaded.
-    </p>}
-
-    {actionError && <p role="alert" className="notice error">{actionError}</p>}
-
-    {items.length > 0 && <button type="button" className="secondary" onClick={onToggleHistory}>
-      {historyOpen ? "Show approved only" : `Show all outputs and history (${items.length})`}
-    </button>}
-
-    {visible.length > 0 && <ul className="deliverable-list">
-      {visible.map((item) => <DeliverableCard
-        key={item.job_id}
-        item={item}
-        action={action}
-        detailOpen={detailFor === item.job_id}
-        preview={previewJobId === item.job_id ? preview : null}
-        onToggleDetail={() => onToggleDetail(item.job_id)}
-        onPreview={() => onPreview(item)}
-        onClosePreview={onClosePreview}
-        onDownload={(artifact) => onDownload(item, artifact)}
-        onPackage={() => onPackage(item)}
-      />)}
-    </ul>}
   </section>;
 }
 
@@ -360,78 +361,75 @@ export function DeliverableCard({ item, action, detailOpen, preview, onToggleDet
   const files = actionsAvailable(item) ? downloadables(item) : [];
   const busy = action !== "";
   const tone = STATE_TONE[item.delivery_state] ?? "warn";
-  return <li className="deliverable-card">
-    <div className="deliverable-head">
-      <div>
-        <strong>{item.product_name}</strong>
-        <p className="deliverable-product">{item.product_type}</p>
-        <p className={`deliverable-state ${tone}`}>{STATE_LABELS[item.delivery_state]}</p>
+  return <article className="ovf-card ovf-card-pad-md" style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+    <div className="ovf-between" style={{ alignItems: "flex-start" }}>
+      <div style={{ minWidth: 0 }}>
+        <strong style={{ color: "var(--color-text-primary)" }}>{item.product_name}</strong>
+        <p className="ovf-meta" style={{ marginTop: 2 }}>{item.product_type}</p>
       </div>
-      <span className="tag">{item.operation}</span>
+      <span className={`ovf-badge ovf-badge-sm ${tone === "good" ? "ovf-badge-success" : tone === "bad" ? "ovf-badge-danger" : "ovf-badge-warning"}`}>{STATE_LABELS[item.delivery_state]}</span>
     </div>
+    <div className="ovf-mono">{item.operation}</div>
 
-    <dl className="job-result deliverable-facts">
-      <div><dt>Created</dt><dd>{formatDate(item.created_at)}</dd></div>
-      <div><dt>Duration</dt><dd>{formatDuration(item.media?.duration_seconds)}</dd></div>
-      <div><dt>Resolution</dt><dd>{item.media?.width && item.media.height
+    <dl className="ovf-detail-list">
+      <div className="ovf-detail"><dt>Created</dt><dd>{formatDate(item.created_at)}</dd></div>
+      <div className="ovf-detail"><dt>Duration</dt><dd>{formatDuration(item.media?.duration_seconds)}</dd></div>
+      <div className="ovf-detail"><dt>Resolution</dt><dd>{item.media?.width && item.media.height
         ? `${item.media.width} × ${item.media.height}` : "—"}</dd></div>
-      <div><dt>Source</dt><dd>{item.source_media?.filename ?? "—"}</dd></div>
-      <div><dt>Audio</dt><dd>{audioLabel(item)}</dd></div>
-      <div><dt>Render profile</dt><dd>{item.render_profile ?? "—"}</dd></div>
-      <div><dt>Size</dt><dd>{video ? formatBytes(video.size_bytes) : "—"}</dd></div>
+      <div className="ovf-detail"><dt>Source</dt><dd>{item.source_media?.filename ?? "—"}</dd></div>
+      <div className="ovf-detail"><dt>Audio</dt><dd>{audioLabel(item)}</dd></div>
+      <div className="ovf-detail"><dt>Render profile</dt><dd>{item.render_profile ?? "—"}</dd></div>
+      <div className="ovf-detail"><dt>Size</dt><dd>{video ? formatBytes(video.size_bytes) : "—"}</dd></div>
     </dl>
 
-    {item.delivery_ready && item.media && <div>
-      <p className="deliverable-caption">Approved final deliverable</p>
-    </div>}
+    {item.delivery_ready && item.media && <p className="ovf-meta" style={{ color: "var(--color-accent-success)" }}>Approved final deliverable</p>}
 
-    {files.length > 0 && <div className="artifact-actions">
-      {video?.previewable && <button className="primary" disabled={busy} onClick={onPreview}>
+    {files.length > 0 && <div className="ovf-row" style={{ gap: "var(--space-2)" }}>
+      {video?.previewable && <button type="button" className="ovf-button ovf-button-primary ovf-button-sm" disabled={busy} onClick={onPreview}>
         {action === `preview:${item.job_id}` ? "Preparing preview…" : "Preview video"}
       </button>}
-      {video?.downloadable && <button className="secondary" disabled={busy}
+      {video?.downloadable && <button type="button" className="ovf-button ovf-button-secondary ovf-button-sm" disabled={busy}
         onClick={() => onDownload(video)}>
         {action === `artifact:${item.job_id}:${video.id}` ? "Downloading…" : "Download MP4"}
       </button>}
       {files.filter((artifact) => artifact.kind === "audio").map((artifact) =>
-        <button key={artifact.id} className="secondary" disabled={busy}
+        <button type="button" key={artifact.id} className="ovf-button ovf-button-secondary ovf-button-sm" disabled={busy}
           onClick={() => onDownload(artifact)}>
           {action === `artifact:${item.job_id}:${artifact.id}`
             ? "Downloading…" : `Download ${artifact.filename}`}
         </button>)}
       {files.filter((artifact) => artifact.kind === "subtitles").map((artifact) =>
-        <button key={artifact.id} className="secondary" disabled={busy}
+        <button type="button" key={artifact.id} className="ovf-button ovf-button-secondary ovf-button-sm" disabled={busy}
           onClick={() => onDownload(artifact)}>
           {action === `artifact:${item.job_id}:${artifact.id}`
             ? "Downloading…" : `Download ${artifact.filename.split(".").pop()?.toUpperCase() ?? artifact.filename}`}
         </button>)}
-      {item.can_package && <button className="secondary" disabled={busy} onClick={onPackage}>
+      {item.can_package && <button type="button" className="ovf-button ovf-button-secondary ovf-button-sm" disabled={busy} onClick={onPackage}>
         {action === `package:${item.job_id}` ? "Building package…" : "Download complete package (ZIP)"}
       </button>}
     </div>}
 
-    {preview && <div className="deliverable-preview">
-      <video controls preload="metadata" src={preview.src} aria-label={`Preview of ${item.product_name}`}
-        style={{ maxWidth: "100%" }}>
+    {preview && <div className="ovf-media-preview">
+      <video controls preload="metadata" src={preview.src} aria-label={`Preview of ${item.product_name}`}>
         {preview.track && <track kind="subtitles" default srcLang="en" label="Narration"
           src={preview.track} />}
         Your browser cannot play this video.
       </video>
-      <button type="button" className="quiet-button" onClick={onClosePreview}>Close preview</button>
+      <button type="button" className="ovf-button ovf-button-ghost ovf-button-sm" onClick={onClosePreview}>Close preview</button>
     </div>}
 
-    <button type="button" className="quiet-button" aria-expanded={detailOpen} onClick={onToggleDetail}>
+    <button type="button" className="ovf-button ovf-button-ghost ovf-button-sm" aria-expanded={detailOpen} onClick={onToggleDetail}>
       {detailOpen ? "Hide artifact details" : "View artifact details"}
     </button>
     {detailOpen && <ArtifactDetails item={item} onDownload={onDownload} busy={busy} action={action} />}
 
-    {item.delivery_state === "awaiting_review" && <p className="fine-print">
+    {item.delivery_state === "awaiting_review" && <p className="ovf-meta">
       Review access only: this file is not approved and is not offered in a package.
     </p>}
-    {item.delivery_state === "processing" && <p className="fine-print">
+    {item.delivery_state === "processing" && <p className="ovf-meta">
       This output is still being generated; downloads become available when it finishes.
     </p>}
-  </li>;
+  </article>;
 }
 
 function ArtifactDetails({ item, onDownload, busy, action }: {
