@@ -940,3 +940,25 @@ path. The new `localStorage` keys are non-sensitive UI preferences.
 - Generation run/generation of a real Wan 2.2 job was exercised only at the
   API-availability level here; on a host without the GPU profile the model is
   reported unavailable and Generate stays disabled (truthful, not a failure).
+
+## GitHub integration (PR #99)
+
+- Branch `feat/desktop-ux-modernization-m7`, opened against `main` as **PR #99**
+  (`feat(desktop): Milestone 7 UI/UX modernization`).
+- The secret scan first failed on a synthetic QA **password literal** left in the
+  evidence scripts. Fixed at the source (credentials generated at run time) and
+  the QA drivers were moved to `docs/development/ui-visual-qa/`; the throwaway
+  branch history was rewritten with `--force-with-lease` (my own unpublished
+  branch only — no protected/`main` history was touched).
+- SonarCloud initially failed Security (C) and Reliability (B). Fixed at the
+  cause, never by weakening the gate:
+  - Security CWE-338: `Math.random()` used for DOM ids / toast keys / the seed
+    button → shared `runtimeId()` (CSPRNG) and `crypto.getRandomValues`.
+  - Reliability BUG (`typescript:S1082`): the timeline clip card was a clickable
+    `<div>` with no keyboard handler → now a focusable, Enter/Space-operable card
+    with `aria-current` and an accessible label.
+  - Also removed optional-chaining-as-truthy in the dialog focus restore and
+    stale `eslint-disable` comments (no ESLint config exists in this repo).
+- After these fixes the PR's checks pass, including **SonarCloud** and the
+  `desktop / secret scan` job. This document records the pull request; merging to
+  `main` is an owner action and was not performed here.
