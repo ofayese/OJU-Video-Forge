@@ -257,7 +257,16 @@ export function TimelineEditor({ projectId, token, onInspector, notify }: Timeli
                   const asset = media.media.find((item) => item.id === clip.media_id);
                   return <div key={`${clip.media_id}-${index}`} role="listitem"
                     className={`clip-card${index === selectedClip ? " is-selected" : ""}`}
-                    onClick={() => setSelectedClip(index)}>
+                    tabIndex={0}
+                    aria-current={index === selectedClip ? "true" : undefined}
+                    aria-label={`Clip ${index + 1}: ${asset?.filename ?? clip.media_id}`}
+                    onClick={() => setSelectedClip(index)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedClip(index);
+                      }
+                    }}>
                     <div className="clip-card-head">
                       <span className="clip-card-title" title={asset?.filename}>{index + 1}. {asset?.filename ?? clip.media_id}</span>
                       <div className="clip-card-actions">
