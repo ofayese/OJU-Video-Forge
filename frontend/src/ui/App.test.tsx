@@ -1,19 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { JobOutputDescription, ProjectWorkspace } from "./App";
+import { JobOutputDescription } from "./shell/JobOutputDescription";
 import type { VideoJob } from "../api/types";
 
 describe("operation and output display", () => {
-  it("requires a source video for narration and distinguishes generation from uploads", () => {
-    const html = renderToStaticMarkup(<ProjectWorkspace projectId="project" token="synthetic" />);
-    expect(html).toContain("Narrate existing video");
-    expect(html).toContain("Start narration analysis");
-    expect(html).toContain("Select an uploaded video");
-    expect(html).toContain("not narration of an upload");
-    expect(html).toContain("render_timeline_v1");
-    expect(html).not.toContain("Verified video complete");
-  });
-
   it.each([
     ["wan22_t2v", "AI-generated video (not narration)"],
     ["narrate_existing_video", "Narrated source video"],

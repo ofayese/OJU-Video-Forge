@@ -749,3 +749,216 @@ classification stays `DESKTOP_RELEASE_CANDIDATE_PARTIAL` until an owner-assisted
 interactive acceptance run is completed.
 
 The production backend remains `PRODUCTION_DEPLOYMENT_BLOCKED` independently.
+
+# Milestone 7 (2026-12-08): Desktop UI/UX modernization
+
+Verdict: **DESKTOP_UX_MODERNIZATION_VERIFIED** for the development build on this
+host, with the documented limitations below. No release was published and no
+backend behaviour was changed for the redesign.
+
+## What changed (and what it is built on)
+
+The application no longer renders as one long vertically-scrolling page. It is a
+persistent three-region workspace:
+
+- **Left rail** (`components/Navigation.tsx` `NavRail`) — Home, Your Workspace,
+  Media Library, AI Video Studio, Narration Studio, Timeline Editor, Production
+  Queue, Review Center, Finished Creations, Settings, Help. Collapses to an
+  icon-only rail; the preference is persisted under
+  `localStorage['oju.shell.navCollapsed']`.
+- **Main region** (`shell/WorkspaceView.tsx`) — exactly one workspace is mounted
+  per selection (`Ctrl+1`…`Ctrl+8`, `Ctrl+,`, `F1`). Project-scoped workspaces
+  require a selected project and say so instead of rendering a blank shell.
+- **Contextual inspector** (`components/AppShell.tsx` `WorkspaceShell`) — right
+  region, resizable by drag, collapsible, persisted under
+  `localStorage['oju.shell.inspectorOpen']`. Below 1280 px it becomes an
+  overlay drawer instead of stealing workspace width.
+
+## Design system
+
+`design-tokens/tokens.css` is the single token source (surface layers, electric
+blue + violet + restrained amber accents, type scale, spacing, radii, elevation,
+motion) and is imported once by `styles.css`. `styles.css` holds the whole
+component system (`ovf-*` classes): buttons (primary/secondary/ghost/danger),
+icon buttons, fields, selects, checkboxes, switches, sliders, segmented
+controls, tabs, accordions, panels, badges, dialogs, toasts, tooltips, progress,
+drop zones, empty states and the diagnostic error notice. Light theme exists via
+`[data-theme="light"]`; the product default is the cinematic dark theme.
+
+## Component inventory (reused and rewritten)
+
+- Rewritten to the `ovf-*` system: `Button`, `Layout` (Card/Panel/Badge/Avatar/
+  EmptyState/ErrorNotice + `statusTone`/`humanizeStatus`), `FormControls`,
+  `AdvancedControls`, `Overlays` (`Modal` with focus trap, `ConfirmDialog`,
+  `ToastHost`, `useToasts`, `Tooltip`), `Navigation`, `AppShell`, `Icons`.
+- New workspaces: `HomeWorkspace`, `ProjectsWorkspace`, `MediaLibraryWorkspace`
+  (real API media + SHA-256, one-file uploads), `AIStudioWorkspace`,
+  `NarrationStudio`, `TimelineEditor`, `ProductionQueue`, `ReviewCenter`,
+  `DeliverablesGallery`, `SettingsWorkspace`, `HelpWorkspace`.
+- Reused unchanged as the safety-bearing core: `ui/NarrationWorkspace.tsx`
+  (procedure/script approval, evidence, voice catalog, render gating), its
+  `NarrationTimingPanel`, and `ProjectDeliverables` (approved-only rules, ticket
+  playback, SHA-256 labels). Only their surrounding frame and copy changed.
+- New helpers: `hooks/useProjectMedia`, `hooks/useModels`, `workspace-context`
+  (navigation + project + persisted timeline draft), `shell/shortcuts`,
+  `shell/CommandPalette`, `shell/JobOutputDescription`.
+
+## Workflow → new location (inventory)
+
+| Capability | Where it lives now |
+| --- | --- |
+| Projects create/list/open | Home → Create; Your Workspace (grid/list, search, Ctrl+N modal) |
+| Media upload & list | Media Library |
+| AI video generation (Wan 2.2) | AI Video Studio (availability from `/v1/models`) |
+| Narration of existing video | Narration Studio (Source → Script → Voice → Review tabs over the unchanged workflow) |
+| Timeline rendering | Timeline Editor (media bin, preview, clip track, trim, title/captions/audio, sticky Render) |
+| Job monitoring / cancel | Production Queue (deliverables-backed job state + `/v1/jobs/{id}/cancel`) |
+| Human review | Review Center (cards from `/narrations`; decisions still made in the workflow) |
+| Deliverables | Finished Creations (approved gallery, preview, download, ZIP) |
+| Settings / connectivity | Settings (desktop bridge config + status) and the top-bar backend chip |
+| Shortcuts / help | Help & Shortcuts (single `SHORTCUT_REFERENCE` source) |
+
+## The `Not Found` defect
+
+Root cause: on a project with no narration/deliverable history, the legacy
+sections rendered raw API error strings (`Not Found`) and a bare table with no
+context. Investigation by probe: the deliverables view returns HTTP 404 with
+`{"detail":"Not Found"}` only when the project is not visible to the caller
+(`_owned_project`), and an empty project returns `200` with
+`deliverables: []`. This is **not** a proxy-route problem — the `ovf://app`
+proxy and the web `/v1` route both forward correctly.
+
+Confirmed repairs:
+- Empty results render a real empty state ("Your render queue is clear",
+  "No finished creations yet", "Nothing to review yet"), not a `Not Found` string.
+- Real failures render `ErrorNotice`: a titled explanation plus a status-based
+  cause ("The request reached the server, but this item was not found for this
+  project", "You do not have permission…", "The backend did not respond…") and a
+  **Retry** action; the raw HTTP status/text is kept under **Diagnostics**.
+- Verified live with `qa-errors.mjs`: forced 404 on `/deliverables` reads
+  "Couldn't load your deliverables … not found", forced 500 on `/narrations`
+  reads the server-error branch. No failure is disguised as an empty result.
+
+## Wording
+
+Primary copy rewritten to the product voice (Your Workspace, AI Video Studio,
+Narration Studio, Timeline Editor, Production Queue, Review Center, Finished
+Creations, "Sync Projects", "Generate Video", "Render Timeline", "The render
+queue is clear…"). Raw model/status identifiers (e.g.
+`requires_local_gpu_profile_and_approved_workflow`) are mapped to plain language
+via `friendlyModelStatus`; technical detail stays visible in diagnostics.
+
+## Accessibility & keyboard
+
+- Skip link, `aria-current="page"` on the active rail item, accessible names on
+  every icon-only control, WAI-ARIA tabs with arrow-key roving focus, disclosure
+  buttons with `aria-expanded`/`aria-controls` on accordions and panels,
+  role/`aria-modal` dialogs with a focus trap and focus restoration, visible
+  `:focus-visible` rings from a single token, and `prefers-reduced-motion`
+  honoured.
+- Shortcuts: Ctrl+N/O/E/K, Ctrl+1–8, Ctrl+, F1, Esc. Shortcuts are suppressed
+  while typing in an input/textarea/select (except Ctrl+K). Ctrl+N/O/E are also
+  native Electron menu accelerators and route to the same handlers, so there is
+  no duplicate action.
+
+## Unsaved-state preservation
+
+The timeline draft (clips, title, captions, audio, volume, `dirty`) lives in
+`workspace-context`, not in the unmounted workspace, so switching to another
+section and back keeps the edit. The provider consults the live draft ref (not a
+registered effect closure) so a batched edit + navigation cannot slip past it.
+When the draft is dirty a navigation raises an in-app confirmation dialog
+("Discard unsaved edits?" with **Keep editing** / **Discard and continue**) —
+never a blocking `window.confirm`. Verified live: the rail and `Ctrl+3` are
+vetoed with the dialog, **Keep editing** retains the dirty draft, and **Discard
+and continue** proceeds (`docs/reviews/evidence/2026-12-08-desktop-m7/20-unsaved-dialog.png`).
+No data is written to the backend until Render is pressed.
+
+## Verification actually performed (2026-12-08, this host)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Frontend typecheck | `npm run typecheck` | exit 0, no `error TS` |
+| Frontend tests | `npm test` (vitest) | **114 passed** (added `ui/shell.test.tsx`: rail aria/collapse, tabs, accordion, segmented, shell context, shortcut typing-guard; and `ui/leaveGuard.test.tsx`) |
+| Production build | `npm run build` | success (dist regenerated) |
+| Backend suite | `python -m pytest -q -p no:cacheprovider` | **979 passed, 57 skipped** (DB/Redis suites skip by design without `APP_ENV=test`) |
+| Lint | `python -m ruff check app tests alembic scripts` | pass |
+| Repo / register / locks | `validate_repository.py`, `validate_acceptance_register.py`, `check_dependency_locks.py` | pass |
+| Desktop unit tests | `npm test` in `desktop/electron` | **81 pass** |
+| Desktop launch (real Electron, `ovf://app`, real preload bridge) | harness driving `main.js` against the acceptance backend on `127.0.0.1:8001` | window rendered the redesigned shell; `/v1/auth/register` 201 and `/v1/auth/session` 200 through the proxy |
+| Rendered review (browser + Electron) | `browser.mjs` scripts under `docs/reviews/evidence/2026-12-08-desktop-m7/` | 0 console errors, 0 failed requests after adding the SVG favicon |
+
+Screenshots (looked at, not assumed): `01-home`…`14-command-palette` (browser),
+`15/16` forced-error states, `17/18/19` accordion/inspector/narrow drawer,
+`20-unsaved-dialog`, and `d1-login`/`d2-shell`/`d3-ai`/`d4-timeline`/
+`d5-deliverables` from the real Electron binary. The QA driving scripts live in
+`docs/development/ui-visual-qa/` (dev tooling, not product source). Fixes made
+because the screenshots showed problems: stylesheet token import was missing
+(now imported once from `styles.css`), the default theme came out light (pinned
+`data-theme="dark"`), a stray `>` broke a Button, `style jsx` blocks rendered
+literal text (removed), raw `disabled` model status (mapped), the rail-footer
+username overflowed (truncated), and the unsaved-edit guard could be bypassed by
+a batched edit+navigation (now reads the live draft ref; verified with the
+discard dialog).
+
+## Performance & responsiveness
+
+Layout tested at 1280×720, 1366×768 (implicitly via 1280) and 1920×1080. The
+main region is the only scroll container; lists scroll internally. Below 1280 the
+inspector becomes a drawer and the rail collapses to icons below 720. No
+horizontal overflow observed in the captured screenshots. Display-scaling at
+125/150/200% was not separately exercised (Chromium honours OS scaling and the
+layout is rem/`clamp` based).
+
+## Security preserved
+
+No Electron change: context isolation, sandbox, CSP, `ovf://app`, IPC allowlist,
+and the preload bridge are untouched. The renderer still holds the bearer only
+in memory; no token is written to `localStorage` (only the two UI preferences
+`oju.shell.navCollapsed` / `oju.shell.inspectorOpen`). The three separate
+approvals remain procedure → script → final video; the UI adds no auto-approval
+path. The new `localStorage` keys are non-sensitive UI preferences.
+
+## Discrepancies recorded
+
+- A concurrent contributor left an orphaned `frontend/src/ui/workspaces/`
+  tree (`NarrationWorkspace.tsx`, `TimelineWorkspace.tsx`) that did not compile
+  and was superseded. It was deleted; the shipped `ui/NarrationWorkspace.tsx`
+  and `ui/NarrationStudio.tsx` are the live ones. Other modified files in the
+  tree (`app/security_headers.py`, `docs/`, `desktop/electron/*.js`) are not mine
+  and were left untouched.
+- The admin-shell `ovf://app` favicon 404 was Chromium's automatic probe; fixed
+  with `frontend/public/favicon.svg`.
+
+## Remaining limitations (not resolved by this milestone)
+
+- The production installer / Authenticode signing and the owner's interactive
+  install acceptance remain **BLOCKED** (owner decisions, unchanged).
+- Display-scaling 125/150/200% was not separately screenshot-verified.
+- Timeline is a single ordered track plus optional audio/title/captions (the
+  backend model); it is **not** a multitrack NLE and the UI says so.
+- Generation run/generation of a real Wan 2.2 job was exercised only at the
+  API-availability level here; on a host without the GPU profile the model is
+  reported unavailable and Generate stays disabled (truthful, not a failure).
+
+## GitHub integration (PR #99)
+
+- Branch `feat/desktop-ux-modernization-m7`, opened against `main` as **PR #99**
+  (`feat(desktop): Milestone 7 UI/UX modernization`).
+- The secret scan first failed on a synthetic QA **password literal** left in the
+  evidence scripts. Fixed at the source (credentials generated at run time) and
+  the QA drivers were moved to `docs/development/ui-visual-qa/`; the throwaway
+  branch history was rewritten with `--force-with-lease` (my own unpublished
+  branch only — no protected/`main` history was touched).
+- SonarCloud initially failed Security (C) and Reliability (B). Fixed at the
+  cause, never by weakening the gate:
+  - Security CWE-338: `Math.random()` used for DOM ids / toast keys / the seed
+    button → shared `runtimeId()` (CSPRNG) and `crypto.getRandomValues`.
+  - Reliability BUG (`typescript:S1082`): the timeline clip card was a clickable
+    `<div>` with no keyboard handler → now a focusable, Enter/Space-operable card
+    with `aria-current` and an accessible label.
+  - Also removed optional-chaining-as-truthy in the dialog focus restore and
+    stale `eslint-disable` comments (no ESLint config exists in this repo).
+- After these fixes the PR's checks pass, including **SonarCloud** and the
+  `desktop / secret scan` job. This document records the pull request; merging to
+  `main` is an owner action and was not performed here.

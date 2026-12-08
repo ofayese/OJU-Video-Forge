@@ -1,0 +1,276 @@
+/*
+ * OJU Video Forge design tokens.
+ *
+ * One source of truth for colour, type, space, radius, elevation and motion.
+ * Components consume these variables only; no component hard-codes a palette
+ * value. The dark theme is the product default (creative software), and a
+ * light theme remains available for accessibility and web parity.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: deep charcoal with a navy cast, layered by elevation. */
+  --color-bg-primary: #0a0d14;
+  --color-bg-secondary: #0e131c;
+  --color-bg-tertiary: #131a26;
+  --color-bg-elevated: #18202e;
+  --color-bg-hover: #1d2736;
+  --color-bg-active: #233044;
+  --color-bg-input: #0c1119;
+
+  --color-surface-panel: #10161f;
+  --color-surface-panel-raised: #141c27;
+  --color-surface-card: #131a24;
+  --color-surface-card-hover: #18212d;
+  --color-surface-overlay: #0d131c;
+  --color-surface-modal: #151d29;
+
+  --color-border-subtle: #1c2532;
+  --color-border-default: #263142;
+  --color-border-strong: #35455d;
+  --color-border-focus: #6f9bff;
+
+  --color-text-primary: #eef2f9;
+  --color-text-secondary: #b3c0d4;
+  --color-text-muted: #7d8ba1;
+  --color-text-inverse: #0a0d14;
+  --color-text-disabled: #566273;
+
+  /* Accents: electric blue + violet, restrained forge amber. */
+  --color-accent-primary: #6f9bff;
+  --color-accent-primary-hover: #8aaeff;
+  --color-accent-primary-active: #5687f5;
+  --color-accent-primary-dim: rgba(111, 155, 255, 0.14);
+  --color-accent-secondary: #a985ff;
+  --color-accent-secondary-hover: #bd9fff;
+  --color-accent-secondary-dim: rgba(169, 133, 255, 0.14);
+  --color-accent-amber: #f2b45c;
+  --color-accent-amber-dim: rgba(242, 180, 92, 0.14);
+  --color-accent-success: #4fd6a4;
+  --color-accent-success-dim: rgba(79, 214, 164, 0.14);
+  --color-accent-warning: #f2b45c;
+  --color-accent-warning-dim: rgba(242, 180, 92, 0.14);
+  --color-accent-danger: #ff7d7d;
+  --color-accent-danger-dim: rgba(255, 125, 125, 0.14);
+  --color-accent-danger-hover: #ff6b6b;
+
+  --color-status-online: #4fd6a4;
+  --color-status-offline: #ff7d7d;
+  --color-status-warning: #f2b45c;
+  --color-status-processing: #6f9bff;
+
+  --gradient-brand: linear-gradient(
+    135deg,
+    #6f9bff 0%,
+    #a985ff 55%,
+    #f2b45c 100%
+  );
+  --gradient-panel: linear-gradient(
+    180deg,
+    rgba(111, 155, 255, 0.05),
+    transparent 42%
+  );
+  --gradient-prompt: radial-gradient(
+    120% 140% at 0% 0%,
+    rgba(111, 155, 255, 0.12),
+    transparent 55%
+  );
+
+  /* Typography: one display face and one mono face, system-resolved. */
+  --font-family-ui:
+    "Segoe UI Variable Text", "Segoe UI", "Inter", system-ui, -apple-system,
+    sans-serif;
+  --font-family-display:
+    "Segoe UI Variable Display", "Segoe UI", "Inter", system-ui, sans-serif;
+  --font-family-mono:
+    "Cascadia Code", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+
+  --font-size-2xs: 0.6875rem;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-base: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.375rem;
+  --font-size-2xl: 1.75rem;
+  --font-size-3xl: 2.25rem;
+  --font-size-4xl: 3rem;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.6;
+
+  --letter-spacing-tight: -0.02em;
+  --letter-spacing-normal: 0;
+  --letter-spacing-wide: 0.02em;
+  --letter-spacing-wider: 0.09em;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 11px;
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+  --radius-full: 9999px;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 14px 40px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 28px 70px rgba(0, 0, 0, 0.55);
+  --shadow-focus:
+    0 0 0 2px var(--color-bg-primary), 0 0 0 4px var(--color-border-focus);
+  --shadow-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-elevation-2: 0 6px 16px rgba(0, 0, 0, 0.4);
+  --shadow-elevation-3: 0 14px 36px rgba(0, 0, 0, 0.46);
+  --shadow-elevation-4: 0 28px 64px rgba(0, 0, 0, 0.52);
+
+  --transition-fast: 110ms ease-out;
+  --transition-normal: 180ms ease-out;
+  --transition-slow: 280ms ease-out;
+  --transition-panel: 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  --z-index-dropdown: 100;
+  --z-index-sticky: 200;
+  --z-index-modal-backdrop: 1000;
+  --z-index-modal: 1010;
+  --z-index-toast: 1100;
+  --z-index-tooltip: 1200;
+
+  --nav-rail-width-collapsed: 68px;
+  --nav-rail-width-expanded: 248px;
+  --inspector-width: 340px;
+  --inspector-width-narrow: 300px;
+  --header-height: 56px;
+  --toolbar-height: 52px;
+  --footer-height: 56px;
+
+  --content-max-width: 1560px;
+  --content-gap: 1.25rem;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --color-bg-primary: #eef2f8;
+    --color-bg-secondary: #e6ecf5;
+    --color-bg-tertiary: #dde5f0;
+    --color-bg-elevated: #ffffff;
+    --color-bg-hover: #e2e9f4;
+    --color-bg-active: #d3ddec;
+    --color-bg-input: #ffffff;
+
+    --color-surface-panel: #ffffff;
+    --color-surface-panel-raised: #f6f9fd;
+    --color-surface-card: #ffffff;
+    --color-surface-card-hover: #f1f5fb;
+    --color-surface-overlay: #ffffff;
+    --color-surface-modal: #ffffff;
+
+    --color-border-subtle: #e3e9f2;
+    --color-border-default: #cfd9e8;
+    --color-border-strong: #aebdd2;
+    --color-border-focus: #2f6bff;
+
+    --color-text-primary: #101828;
+    --color-text-secondary: #344054;
+    --color-text-muted: #667085;
+    --color-text-inverse: #ffffff;
+    --color-text-disabled: #98a2b3;
+
+    --color-accent-primary: #2f6bff;
+    --color-accent-primary-hover: #1f58e8;
+    --color-accent-primary-active: #1a4ccb;
+    --color-accent-primary-dim: rgba(47, 107, 255, 0.1);
+    --color-accent-secondary: #7c3aed;
+    --color-accent-secondary-hover: #6d28d9;
+    --color-accent-secondary-dim: rgba(124, 58, 237, 0.1);
+    --color-accent-amber: #b45309;
+    --color-accent-amber-dim: rgba(180, 83, 9, 0.1);
+    --color-accent-success: #047857;
+    --color-accent-success-dim: rgba(4, 120, 87, 0.1);
+    --color-accent-warning: #b45309;
+    --color-accent-warning-dim: rgba(180, 83, 9, 0.1);
+    --color-accent-danger: #d92d20;
+    --color-accent-danger-dim: rgba(217, 45, 32, 0.1);
+    --color-accent-danger-hover: #b42318;
+
+    --gradient-panel: linear-gradient(
+      180deg,
+      rgba(47, 107, 255, 0.04),
+      transparent 42%
+    );
+    --shadow-focus: 0 0 0 2px #ffffff, 0 0 0 4px var(--color-border-focus);
+  }
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --color-bg-primary: #eef2f8;
+  --color-bg-secondary: #e6ecf5;
+  --color-bg-tertiary: #dde5f0;
+  --color-bg-elevated: #ffffff;
+  --color-bg-hover: #e2e9f4;
+  --color-bg-active: #d3ddec;
+  --color-bg-input: #ffffff;
+
+  --color-surface-panel: #ffffff;
+  --color-surface-panel-raised: #f6f9fd;
+  --color-surface-card: #ffffff;
+  --color-surface-card-hover: #f1f5fb;
+  --color-surface-overlay: #ffffff;
+  --color-surface-modal: #ffffff;
+
+  --color-border-subtle: #e3e9f2;
+  --color-border-default: #cfd9e8;
+  --color-border-strong: #aebdd2;
+  --color-border-focus: #2f6bff;
+
+  --color-text-primary: #101828;
+  --color-text-secondary: #344054;
+  --color-text-muted: #667085;
+  --color-text-inverse: #ffffff;
+  --color-text-disabled: #98a2b3;
+
+  --color-accent-primary: #2f6bff;
+  --color-accent-primary-hover: #1f58e8;
+  --color-accent-primary-active: #1a4ccb;
+  --color-accent-primary-dim: rgba(47, 107, 255, 0.1);
+  --color-accent-secondary: #7c3aed;
+  --color-accent-secondary-hover: #6d28d9;
+  --color-accent-secondary-dim: rgba(124, 58, 237, 0.1);
+  --color-accent-amber: #b45309;
+  --color-accent-amber-dim: rgba(180, 83, 9, 0.1);
+  --color-accent-success: #047857;
+  --color-accent-success-dim: rgba(4, 120, 87, 0.1);
+  --color-accent-warning: #b45309;
+  --color-accent-warning-dim: rgba(180, 83, 9, 0.1);
+  --color-accent-danger: #d92d20;
+  --color-accent-danger-dim: rgba(217, 45, 32, 0.1);
+  --color-accent-danger-hover: #b42318;
+
+  --shadow-focus: 0 0 0 2px #ffffff, 0 0 0 4px var(--color-border-focus);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}

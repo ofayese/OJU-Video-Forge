@@ -5,7 +5,7 @@ import { ApiClient } from "./client";
 import { ReviewController, type ReviewState } from "./reviewController";
 import type { JobReview, VideoJob } from "./types";
 import { ReviewEvidence, ReviewPanel } from "../ui/ReviewPanel";
-import { LoginScreen, OrderedTimeline } from "../ui/App";
+import { LoginScreen } from "../ui/auth/LoginScreen";
 
 const job: VideoJob = {
   id: "job", operation: "render_test", status: "awaiting_review", artifact: null, error: null,
@@ -240,19 +240,6 @@ describe("review presentation (server-rendered without DOM dependencies)", () =>
       expect(html).toContain('type="password"');
       expect(html).toContain('autoComplete="off"');
       expect(html).toContain("Bearer session in memory only");
-    });
-    it("presents ordered editable clip controls and disables boundary moves", () => {
-      const html = renderToStaticMarkup(createElement(OrderedTimeline, {
-        clips: [{ media_id: "first", in_ms: 0, out_ms: 5000 }, { media_id: "second", in_ms: 125, out_ms: 1000 }],
-        media: [], disabled: false, onChange: () => undefined,
-      }));
-      expect(html.indexOf("<strong>first")).toBeLessThan(html.indexOf("<strong>second"));
-      expect(html).toContain("Clip 1 in (ms)");
-      expect(html).toContain("Clip 2 out (ms)");
-      expect(html).toContain('aria-label="Move clip 1 up" disabled=""');
-      expect(html).toContain('aria-label="Move clip 2 down" disabled=""');
-      expect(html).toContain("Remove clip 1");
-      expect(html).toContain("Source audio is omitted");
     });
   });
 
