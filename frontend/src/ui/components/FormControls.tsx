@@ -1,4 +1,5 @@
 import { type InputHTMLAttributes, type TextareaHTMLAttributes, type SelectHTMLAttributes, type LabelHTMLAttributes, type ReactNode } from "react";
+import { runtimeId } from "./runtimeId";
 
 function ids(base: string, error?: string, helper?: string) {
   const safe = base || "field";
@@ -120,7 +121,7 @@ export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement
 }
 
 export function Checkbox({ label, description, className = "", id, ...props }: CheckboxProps) {
-  const fieldId = id ?? `check-${Math.random().toString(36).slice(2, 8)}`;
+  const fieldId = id ?? `check-${runtimeId()}`;
   return (
     <label className={`ovf-checkbox${className ? ` ${className}` : ""}`} htmlFor={fieldId}>
       <input id={fieldId} type="checkbox" {...props} />

@@ -52,6 +52,13 @@ export function estimateSeconds(frames: number, fps: number): number | null {
   return frames / fps;
 }
 
+/** A fresh seed from the platform CSPRNG (a seed is arbitrary, not a secret). */
+export function randomSeed(): number {
+  const values = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(values);
+  return values[0];
+}
+
 export interface AIStudioWorkspaceProps {
   projectId: string;
   token: string;
@@ -261,7 +268,7 @@ export function AIStudioWorkspace({ projectId, token, onInspector, notify }: AIS
                   <div className="ovf-field">
                     <span className="ovf-label">Quick seed</span>
                     <div className="ovf-row">
-                      <Button size="sm" variant="secondary" onClick={() => patch({ seed: Math.floor(Math.random() * 4294967295) })}>Random seed</Button>
+                      <Button size="sm" variant="secondary" onClick={() => patch({ seed: randomSeed() })}>Random seed</Button>
                       <Button size="sm" variant="ghost" onClick={() => patch({ seed: 42 })}>Reset to 42</Button>
                     </div>
                   </div>

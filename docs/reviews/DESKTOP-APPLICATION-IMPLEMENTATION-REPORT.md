@@ -889,13 +889,17 @@ No data is written to the backend until Render is pressed.
 | Rendered review (browser + Electron) | `browser.mjs` scripts under `docs/reviews/evidence/2026-12-08-desktop-m7/` | 0 console errors, 0 failed requests after adding the SVG favicon |
 
 Screenshots (looked at, not assumed): `01-home`…`14-command-palette` (browser),
-`15/16` forced-error states, `17/18/19` accordion/inspector/narrow drawer, and
-`d1-login`/`d2-shell`/`d3-ai`/`d4-timeline`/`d5-deliverables` from the real
-Electron binary. Fixes made because the screenshots showed problems: stylesheet
-token import was missing (now imported once from `styles.css`), the default
-theme came out light (pinned `data-theme="dark"`), a stray `>` broke a
-Button, `style jsx` blocks rendered literal text (removed), raw `disabled` model
-status (mapped), and the rail-footer username overflowed (truncated).
+`15/16` forced-error states, `17/18/19` accordion/inspector/narrow drawer,
+`20-unsaved-dialog`, and `d1-login`/`d2-shell`/`d3-ai`/`d4-timeline`/
+`d5-deliverables` from the real Electron binary. The QA driving scripts live in
+`docs/development/ui-visual-qa/` (dev tooling, not product source). Fixes made
+because the screenshots showed problems: stylesheet token import was missing
+(now imported once from `styles.css`), the default theme came out light (pinned
+`data-theme="dark"`), a stray `>` broke a Button, `style jsx` blocks rendered
+literal text (removed), raw `disabled` model status (mapped), the rail-footer
+username overflowed (truncated), and the unsaved-edit guard could be bypassed by
+a batched edit+navigation (now reads the live draft ref; verified with the
+discard dialog).
 
 ## Performance & responsiveness
 

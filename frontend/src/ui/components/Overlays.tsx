@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./Button";
+import { runtimeId } from "./runtimeId";
 
 export interface ModalProps {
   isOpen: boolean;
@@ -25,7 +26,7 @@ function focusables(root: HTMLElement | null): HTMLElement[] {
 export function Modal({ isOpen, onClose, title, description, children, footer, size = "md", dismissable = true }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
-  const titleId = useRef(`modal-title-${Math.random().toString(36).slice(2, 8)}`);
+  const titleId = useRef(`modal-title-${runtimeId()}`);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -149,7 +150,7 @@ export function useToasts() {
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const dismiss = useCallback((id: string) => setToasts((list) => list.filter((item) => item.id !== id)), []);
   const push = useCallback((toast: Omit<ToastData, "id">) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const id = `toast-${runtimeId()}`;
     setToasts((list) => [...list.slice(-3), { ...toast, id }]);
   }, []);
   return { toasts, push, dismiss };
