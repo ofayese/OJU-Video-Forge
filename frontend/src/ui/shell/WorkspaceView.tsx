@@ -78,7 +78,7 @@ export function WorkspaceView(props: WorkspaceViewProps) {
       body = <ReviewCenter projectId={projectId} token={props.token} notify={props.notify} />;
       break;
     case "deliverables":
-      body = <DeliverablesGallery projectId={projectId} token={props.token} notify={props.notify} />;
+      body = <DeliverablesGallery projectId={projectId} token={props.token} />;
       break;
     case "settings":
       body = <SettingsWorkspace />;

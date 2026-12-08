@@ -12,10 +12,9 @@ import { ProjectDeliverables } from "../ProjectDeliverables";
  * gallery framing and an error state that names the failure instead of showing
  * a bare "Not Found".
  */
-export function DeliverablesGallery({ projectId, token, notify }: {
+export function DeliverablesGallery({ projectId, token }: {
   projectId: string;
   token: string;
-  notify: (toast: { title: string; message?: string; variant?: "default" | "success" | "warning" | "danger" | "info" }) => void;
 }) {
   const ctx = useWorkspace();
   const [items, setItems] = useState<Deliverable[]>([]);
@@ -39,7 +38,6 @@ export function DeliverablesGallery({ projectId, token, notify }: {
     live.current = true;
     void load();
     return () => { live.current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, token]);
 
   const approved = items.filter((item) => item.delivery_ready);
@@ -71,7 +69,7 @@ export function DeliverablesGallery({ projectId, token, notify }: {
         </div>} />
     ) : null}
 
-    {!loading && !error && items.length > 0 ? <DeliverablesPanel projectId={projectId} token={token} onNotify={notify} /> : null}
+    {!loading && !error && items.length > 0 ? <DeliverablesPanel projectId={projectId} token={token} /> : null}
 
     {!loading && items.length > 0 ? <Panel title="Delivery integrity" subtitle="How approved files are protected" padding="md" collapsible defaultOpen={false}>
       <ul className="ovf-stack-sm" style={{ paddingLeft: "var(--space-5)", color: "var(--color-text-secondary)", fontSize: "var(--font-size-sm)" }}>
@@ -88,6 +86,6 @@ export function DeliverablesGallery({ projectId, token, notify }: {
  * component preserves its approved-only rules, ticket playback and SHA-256
  * statements; this wrapper only supplies the gallery framing and load state.
  */
-function DeliverablesPanel({ projectId, token }: { projectId: string; token: string; onNotify: (toast: { title: string; message?: string; variant?: "default" | "success" | "warning" | "danger" | "info" }) => void }) {
+function DeliverablesPanel({ projectId, token }: { projectId: string; token: string }) {
   return <ProjectDeliverables projectId={projectId} token={token} />;
 }

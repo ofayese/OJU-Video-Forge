@@ -41,7 +41,6 @@ export function ProductionQueue({ projectId, token, notify }: {
     live.current = true;
     void load();
     return () => { live.current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, token]);
 
   async function cancel(jobId: string) {

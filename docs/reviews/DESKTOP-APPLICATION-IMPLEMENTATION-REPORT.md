@@ -865,16 +865,21 @@ via `friendlyModelStatus`; technical detail stays visible in diagnostics.
 
 The timeline draft (clips, title, captions, audio, volume, `dirty`) lives in
 `workspace-context`, not in the unmounted workspace, so switching to another
-section and back keeps the edit. A leave guard asks for confirmation only when
-`dirty` is set. Verified in code and by the timeline's own behaviour; no data is
-written to the backend until Render is pressed.
+section and back keeps the edit. The provider consults the live draft ref (not a
+registered effect closure) so a batched edit + navigation cannot slip past it.
+When the draft is dirty a navigation raises an in-app confirmation dialog
+("Discard unsaved edits?" with **Keep editing** / **Discard and continue**) —
+never a blocking `window.confirm`. Verified live: the rail and `Ctrl+3` are
+vetoed with the dialog, **Keep editing** retains the dirty draft, and **Discard
+and continue** proceeds (`docs/reviews/evidence/2026-12-08-desktop-m7/20-unsaved-dialog.png`).
+No data is written to the backend until Render is pressed.
 
 ## Verification actually performed (2026-12-08, this host)
 
 | Check | Command | Result |
 | --- | --- | --- |
 | Frontend typecheck | `npm run typecheck` | exit 0, no `error TS` |
-| Frontend tests | `npm test` (vitest) | **112 passed** (added `ui/shell.test.tsx`: rail aria/collapse, tabs, accordion, segmented, shell context, shortcut typing-guard) |
+| Frontend tests | `npm test` (vitest) | **114 passed** (added `ui/shell.test.tsx`: rail aria/collapse, tabs, accordion, segmented, shell context, shortcut typing-guard; and `ui/leaveGuard.test.tsx`) |
 | Production build | `npm run build` | success (dist regenerated) |
 | Backend suite | `python -m pytest -q -p no:cacheprovider` | **979 passed, 57 skipped** (DB/Redis suites skip by design without `APP_ENV=test`) |
 | Lint | `python -m ruff check app tests alembic scripts` | pass |

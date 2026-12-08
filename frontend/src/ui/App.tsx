@@ -8,7 +8,7 @@ import { NavRail } from "./components/Navigation";
 import { CommandPalette, type PaletteCommand } from "./shell/CommandPalette";
 import { isTypingTarget } from "./shell/shortcuts";
 import {
-  Avatar, Button, IconButton, Modal, ToastHost, Tooltip, useToasts,
+  Avatar, Button, IconButton, Modal, ConfirmDialog, ToastHost, Tooltip, useToasts,
   HomeIcon, FolderOpenIcon, ImageIcon, SparklesIcon, MicIcon, FilmIcon, ServerIcon,
   ClipboardCheckIcon, AwardIcon, SettingsIcon, HelpIcon, LayersIcon, SlidersIcon,
 } from "./components";
@@ -138,7 +138,6 @@ function Workspace({ token, username, onLogout }: { token: string; username: str
 
   useEffect(() => {
     void loadProjects();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, refreshKey]);
 
   useEffect(() => {
@@ -256,6 +255,16 @@ function Workspace({ token, username, onLogout }: { token: string; username: str
       onCreate={createProject}
     />
     {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+    <ConfirmDialog
+      isOpen={ctx.leavePending}
+      onClose={ctx.cancelLeave}
+      onConfirm={ctx.confirmLeave}
+      title="Discard unsaved edits?"
+      message={ctx.unsavedReason ?? "There are unsaved edits."}
+      confirmLabel="Discard and continue"
+      cancelLabel="Keep editing"
+      variant="danger"
+    />
     <ToastHost toasts={toasts} onDismiss={dismiss} />
   </WorkspaceShell>;
 }

@@ -40,7 +40,7 @@ export function MediaLibraryWorkspace({ projectId, projectName, token }: { proje
       setLoading(false);
     }
   }
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId, token]);
+  useEffect(() => { void load(); }, [projectId, token]);
 
   async function upload(files: FileList) {
     const file = files[0];

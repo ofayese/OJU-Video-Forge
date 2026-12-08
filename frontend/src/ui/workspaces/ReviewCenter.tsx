@@ -53,7 +53,7 @@ export function ReviewCenter({ projectId, token, notify }: {
       setLoading(false);
     }
   }
-  useEffect(() => { void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [projectId, token]);
+  useEffect(() => { void load(); }, [projectId, token]);
 
   const pending = listings.filter(needsAction);
   const others = listings.filter((item) => !needsAction(item));

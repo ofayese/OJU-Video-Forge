@@ -5,6 +5,7 @@ import { MemoryArtifact } from "../../api/memoryArtifact";
 import type { MediaAsset, TimelineClip, TimelineOverlay, VideoJob } from "../../api/types";
 import { useProjectMedia } from "../hooks/useProjectMedia";
 import { useWorkspace } from "../workspace-context";
+import { isDirtyVeto } from "../shell/leave-guard";
 import type { TimelineDraft } from "../workspace-context";
 import {
   Badge, Button, EmptyState, ErrorNotice, IconButton, Input, Panel,
@@ -62,17 +63,20 @@ export function TimelineEditor({ projectId, token, onInspector, notify }: Timeli
   const generation = useRef(0);
 
   // Push edits into the shared draft so navigating away preserves them.
-  useEffect(() => { ctx.setTimelineDraft(draft); }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { ctx.setTimelineDraft(draft); }, [draft]);
   useEffect(() => () => artifact.current.clear(), []);
 
-  // A leave guard asks before abandoning unsubmitted clip edits.
+  // A leave guard vetoes navigation while unsubmitted clip edits exist; the
+  // shell then shows an in-app confirmation dialog (never window.confirm).
+  // The guard is registered once and reads the latest dirty flag from a ref, so
+  // a context change cannot make a stale cleanup clear a newer guard.
+  const dirtyRef = useRef(draft.dirty);
+  dirtyRef.current = draft.dirty;
+  const registerLeaveGuard = ctx.registerLeaveGuard;
   useEffect(() => {
-    ctx.registerLeaveGuard(() => {
-      if (!draft.dirty) return true;
-      return globalThis.confirm("You have timeline edits that are not submitted as a render. Leave anyway?");
-    });
-    return () => ctx.registerLeaveGuard(null);
-  }, [draft.dirty, ctx]);
+    registerLeaveGuard(() => isDirtyVeto(!dirtyRef.current));
+    return () => registerLeaveGuard(null);
+  }, [registerLeaveGuard]);
 
   useEffect(() => {
     if (!job || !ACTIVE.has(job.status)) return;
