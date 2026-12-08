@@ -49,7 +49,8 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey, true);
-      restoreRef.current?.focus?.();
+      const previous = restoreRef.current;
+      if (previous && typeof previous.focus === "function") previous.focus();
     };
   }, [isOpen, onClose, dismissable]);
 

@@ -38,7 +38,6 @@ export function useProjectMedia(projectId: string, token: string) {
     active.current = true;
     void refresh();
     return () => { active.current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, token]);
 
   async function upload(file: File): Promise<MediaAsset> {
