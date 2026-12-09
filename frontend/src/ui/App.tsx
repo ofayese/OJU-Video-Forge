@@ -13,6 +13,7 @@ import {
   ClipboardCheckIcon, AwardIcon, SettingsIcon, HelpIcon, LayersIcon, SlidersIcon,
 } from "./components";
 import { LoginScreen } from "./auth/LoginScreen";
+import { authenticateUser } from "./auth/authenticate";
 import { WorkspaceView, type InspectorContent } from "./shell/WorkspaceView";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : "Request failed.");
@@ -85,12 +86,9 @@ export function App() {
   }, []);
 
   async function authenticate(username: string, password: string, register: boolean) {
-    if (register) await api.register({ username, password });
-    const result = await api.login({ username, password });
-    if (!result.access_token) throw new Error("No access token returned.");
-    const user = result.user ?? await api.currentUser(result.access_token);
-    currentToken.current = result.access_token;
-    setSession({ token: result.access_token, username: user.username });
+    const { token, username: resolvedUsername } = await authenticateUser(api, username, password, register);
+    currentToken.current = token;
+    setSession({ token, username: resolvedUsername });
     setError("");
   }
 
