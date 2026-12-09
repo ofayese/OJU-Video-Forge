@@ -1066,3 +1066,82 @@ Or run the unpacked build directly without touching the installed copy:
 
 After upgrade, the installed `app.asar` CSS should be ~51.8 KB and contain
 `ovf-rail`; if it is still ~9 KB with `.topbar`, the old installer ran again.
+
+
+## Authentication intermittency investigation (2026-12-09)
+
+During owner-authorized desktop acceptance, one attempt to register left the
+window on the sign-in view. This section records the diagnosis and the repair.
+
+### What was actually captured
+
+- The installed bundle (`%LOCALAPPDATA%\Programs\OJU Video Forge\resources\app.asar`)
+  is the **modernized** build: its renderer contains `ovf-login`,
+  `ovf-rail` and `private production workspace`. (`installed-m7-login.png`.)
+- The live HTTP surface is healthy: register `POST /v1/auth/register` → **201**
+  (~60 ms), duplicate → **409** `{"detail":"Username is already registered"}`,
+  login `POST /v1/auth/session` → **200** with `access_token` + `user`
+  (~6–48 ms), `GET /v1/auth/session` → **200**. No password/token is logged.
+- Driving the real desktop renderer against the acceptance backend (127.0.0.1:8001)
+  reached the authenticated shell in ~110–210 ms after submit, 5/5 fixed-delay
+  trials and 5/5 state-wait trials — register 201 then login 200 on every run.
+
+### Confirmed root cause (not an authentication defect)
+
+Two independent, environment/timing causes explain the "still on Sign in" report:
+
+1. **Operating-system interruption.** A pending **Windows Update restart** prompt
+   was overlaying the app during the failed attempt
+   (`installed-m7-running.png` shows "It's almost time to restart" covering the
+   modernized login). One capture (`install-prompt.png`) was a blank frame — a
+   corrupt artifact, deleted rather than committed.
+2. **Harness synchronization.** The failing probe (`qa-installed-debug.mjs`) used a
+   fixed `waitForTimeout(6000)` and then inspected the DOM regardless of app
+   state, so an interrupted or slow-but-successful sign-in was reported as
+   "still on Sign in". The app creates its window only after backend probing
+   (each probe up to 8 s), so a fixed/short wait can observe the login screen
+   before the transition completes. Separately, the web frontend container on
+   `:5174` served a **stale pre-M7 bundle** (`private projects`, no `ovf-login`)
+   and loaded in ~20 s — an environment issue, not the desktop app.
+
+The app's own auth logic is correct: registration and login are separate
+operations, a duplicate account surfaces a 409 message, and an empty token is
+rejected rather than stored.
+
+### Repair
+
+- `qa-installed-debug.mjs` now waits on genuine state (authenticated rail **or**
+  a visible alert), never a fixed sleep.
+- Extracted the sign-in/registration transition into
+  `frontend/src/ui/auth/authenticate.ts` (`authenticateUser`) and added
+  `authenticate.test.ts` covering: register→login ordering, sign-in without
+  registering, duplicate-account 409 surfaced, empty-token rejection, and
+  identity fallback via `currentUser`.
+
+### Runtime verification of the modernized desktop (2026-12-09)
+
+Steady-state against the acceptance backend, waiting on genuine state:
+
+| Step | Result |
+| --- | --- |
+| Milestone 7 navigation rail | present (Home, Your Workspace, Media Library, AI, Narration, Timeline, Production Queue, Review Center, Finished Creations, Settings, Help) |
+| Backend connectivity | "Backend connected" |
+| Register + sign in | `POST /v1/auth/register` 201, `POST /v1/auth/session` 200 |
+| Authenticated Home | heading "Home" |
+| Create project | "Auth verification project" created |
+| Switch workspaces | every workspace updates `aria-current` + heading; no bare "Not Found" |
+| AI Studio / Narration | render |
+| Timeline / Production Queue | render |
+| Review Center / Deliverables | render |
+| Contextual inspector | shown (e.g. "Generation settings") |
+| Logout | returns to sign-in |
+| Restart / reload | returns to sign-in (bearer is memory-only, as documented) |
+
+Screenshots: `docs/reviews/evidence/2026-12-09-desktop-auth/`.
+
+### Verdict (this investigation)
+
+`MODERNIZED_DESKTOP_ACTIVE` — the installed bundle is the modernized build and the
+steady-state desktop, driven against the real backend, reaches and operates the
+authenticated workspace end to end. The one failed attempt was an OS-update
+interruption plus a fixed-delay harness race, now repaired.
