@@ -467,8 +467,9 @@ curated-tokenizers==0.0.10 \
     --hash=sha256:fba8ea4a957101eef064f103528c4af460a88411a82d9db25d49f89d2a8fc9ba \
     --hash=sha256:ffce976759da63aa1859a6d6d0ab263e5440ffaeecee5af05c9d9ab5ea19a633
     # via spacy-curated-transformers
-curated-transformers==0.1.1 \
-    --hash=sha256:d716063d73d803c6925d2dab56fde9b9ab8e89e663c2c0587804944ba488ff01
+curated-transformers==2.0.1 \
+    --hash=sha256:3348e639d9247bf222bcd90cefded05b37c5dc0e798b0af6957e37a4aafd0f1d \
+    --hash=sha256:5da92a4bf41a8a0bebca39b65ede4db49a7bc78467ca3c3ba7f84ecdcc8c45e5
     # via spacy-curated-transformers
 cymem==2.0.16 \
     --hash=sha256:019cf10bcb650adb9f80f90f8ab55f06fc201dfcc2e8df3d73195035dd76cf35 \
