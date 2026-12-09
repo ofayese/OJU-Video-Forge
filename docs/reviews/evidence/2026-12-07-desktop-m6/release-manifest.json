@@ -1,0 +1,22 @@
+{
+  "product": "OJU Video Forge",
+  "platform": "win32-x64",
+  "applicationVersion": "0.1.0",
+  "electron": "^42.11.16",
+  "electronBuilder": "^26.18.0",
+  "installer": {
+    "filename": "OJU Video Forge-0.1.0-setup.exe",
+    "bytes": 111386988,
+    "sha256": "a43e787c31dbef02ac1fd91008b9891b26ccd6d63d544c245618917760d71b8c"
+  },
+  "signing": {
+    "status": "UNSIGNED",
+    "classification": "UNSIGNED_DEVELOPMENT_RELEASE_CANDIDATE",
+    "note": "No Authenticode signature. publisherName in package.json is a display string only."
+  },
+  "updates": {
+    "status": "DISABLED",
+    "reason": "No signing certificate and no update feed; automatic updates are disabled by policy."
+  },
+  "generatedBy": "scripts/generate-release-manifest.js"
+}

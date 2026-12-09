@@ -1,0 +1,17 @@
+# Local-only acceptance overlay (NOT committed to the release baseline).
+# Publishes the API on a loopback-only port so the desktop application and the
+# owner can drive a real, isolated `oju-video-forge-acceptance` stack without
+# changing the running application stack or any shared configuration.
+#
+# Start:
+#   docker compose --env-file .env.acceptance.local \
+#     -f compose.yaml -f compose.acceptance.yaml -f compose.acceptance.local.yaml \
+#     -p oju-video-forge-acceptance up -d
+#
+# Stop / remove (add `-v` only to discard this disposable stack's own volumes):
+#   docker compose --env-file .env.acceptance.local \
+#     -f compose.yaml -f compose.acceptance.yaml -f compose.acceptance.local.yaml \
+#     -p oju-video-forge-acceptance down
+services:
+  api:
+    ports: !override ["127.0.0.1:8001:8000"]

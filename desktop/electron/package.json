@@ -16,7 +16,11 @@
     "prepack": "npm run icons && npm run stage",
     "pack": "npm run prepack && electron-builder --dir",
     "build": "npm run prepack && electron-builder --win nsis --x64",
-    "build:msi": "npm run prepack && electron-builder --win msi --x64"
+    "build:msi": "npm run prepack && electron-builder --win msi --x64",
+    "preflight": "node scripts/packaging-preflight.js --out release",
+    "preflight:release": "node scripts/packaging-preflight.js --out release-release",
+    "manifest": "node scripts/generate-release-manifest.js --release release --out release",
+    "release:build": "npm run preflight:release && npm run prepack && electron-builder --win nsis --x64 --config.directories.output=release-release && node scripts/generate-release-manifest.js --release release-release --out release-release"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
