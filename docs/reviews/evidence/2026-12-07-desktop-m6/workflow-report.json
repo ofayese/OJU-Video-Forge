@@ -1,0 +1,38 @@
+{
+  "steps": [
+    [
+      "register",
+      201
+    ],
+    [
+      "login",
+      200,
+      true
+    ],
+    [
+      "create_project",
+      201,
+      "79bc3f46-54cb-4ee8-ae3f-41f277e5201b"
+    ],
+    [
+      "submit_job",
+      202,
+      "6f5ee42d-5e60-47d5-9599-6a09e7237710",
+      "queued"
+    ],
+    [
+      "poll_terminal",
+      "awaiting_review"
+    ],
+    [
+      "download_artifact",
+      200
+    ]
+  ],
+  "sha256": "1d7dac87530b0891a867a94e92018237757aab3056ceb53acd30cf66c88ec5d8",
+  "artifactBytes": 467877,
+  "reviewSha": null,
+  "persistedProjects": 1,
+  "projectId": "79bc3f46-54cb-4ee8-ae3f-41f277e5201b",
+  "jobId": "6f5ee42d-5e60-47d5-9599-6a09e7237710"
+}
