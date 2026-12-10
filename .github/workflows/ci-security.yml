@@ -272,8 +272,8 @@ jobs:
           # different image. If the registry is unavailable or unauthenticated,
           # fall back to building from source with scripts/reproducible_image.py
           # normalization (documented in STORAGE-MANIFEST.md).
-          NARRATION_MANIFEST_DIGEST="sha256:ce5b511a594c52dda58d12f3bedc1b0f033dadfcd53dfbc091103a80d5eca6e5"
-          NARRATION_EXPECTED_CONFIG="sha256:b3b2cbd8c69c62b3f639b0255f8aaf912a04a3cbf216ae40e151d6496f0f14e4"
+          NARRATION_MANIFEST_DIGEST="sha256:6209dec1ed6dfd7d31152178911ee75a6a3037a626c286f85d41aecb98a76ab3"
+          NARRATION_EXPECTED_CONFIG="sha256:e54de6da3a10f55867f4893aa071b9b10dbc8948f3a3b0a9c2b81849caf681ad"
           NARRATION_DOCKERFILE="services/narration/Dockerfile"
           if docker pull "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}"; then
             docker tag "ghcr.io/ofayese/oju-video-forge-narration@${NARRATION_MANIFEST_DIGEST}" ovf-narration:ci
@@ -411,7 +411,7 @@ jobs:
           print("PASS: image identity and OCI revision verified")
           PY
         env:
-          EXPECTED_REVISION: 15cc2b7
+          EXPECTED_REVISION: 0e2601c1702680ed7ceb8fe15973e06e0128b880
       - name: Capture runtime security controls
         id: controls
         if: ${{ always() && steps.build-images.outcome == 'success' && steps.pull-narration.outcome == 'success' }}
@@ -473,7 +473,7 @@ jobs:
           python scripts/validate_security_exceptions.py \
             --trivy "$RUNNER_TEMP/ovf-narration.trivy.json" \
             --exceptions docs/reviews/security-exceptions.yaml \
-            --oci-revision 15cc2b7 \
+            --oci-revision 0e2601c1702680ed7ceb8fe15973e06e0128b880 \
             --layers "$RUNNER_TEMP/narration-layers.json" \
             --controls "$RUNNER_TEMP/narration-controls.json" \
             "${signing_args[@]}"

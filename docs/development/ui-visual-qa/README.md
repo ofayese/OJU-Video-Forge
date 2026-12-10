@@ -49,6 +49,18 @@ node <browser-automation skill>/browser.mjs http://127.0.0.1:5199/ \
 | `qa-css.mjs`    | stylesheet/token sanity                                                  | none                             |
 | `qa-404.mjs`    | no unexpected 4xx/5xx after load                                         | none                             |
 
+### Installed-bundle checks
+
+These drive the packaged/installed build over `ovf://app` and must wait on genuine
+application state (the authenticated rail or a visible alert), never a fixed delay —
+a slow-but-successful sign-in must not be misreported as "still on Sign in".
+
+| Script                  | Checks                                                            |
+| ----------------------- | ----------------------------------------------------------------- |
+| `qa-installed-bundle.mjs` | packaged login view, register→sign-in, shell, every workspace    |
+| `qa-installed-nav.mjs`    | nav-rail items and workspace headings, waits for each to change  |
+| `qa-installed-debug.mjs`  | register→sign-in outcome via state-wait (shell or alert), not sleep |
+
 Screenshots are written to
 `docs/reviews/evidence/2026-12-08-desktop-m7/`.
 
