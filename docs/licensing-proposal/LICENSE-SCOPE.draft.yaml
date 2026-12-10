@@ -1,0 +1,181 @@
+# OJU Video Forge — License Scope Manifest (DRAFT)
+
+# DRAFT — NOT APPROVED — NOT EFFECTIVE
+
+# Machine-readable file-scope license classification for automated validation.
+# Each entry: path -> {license, scope, notes}
+
+license_scope:
+  # Community Edition — Apache 2.0 (Proposed)
+  - path: "app/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Core platform logic"
+
+  - path: "frontend/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "React + TypeScript frontend"
+
+  - path: "desktop/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Electron desktop shell"
+
+  - path: "scripts/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Operational scripts"
+
+  - path: "compose*.yaml"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Docker Compose configurations"
+
+  - path: "alembic/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Database migrations"
+
+  - path: "tests/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Test suite"
+
+  - path: "docs/development/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Developer documentation"
+
+  - path: "docs/architecture/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Architecture decisions"
+
+  - path: "docs/operations/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Operations documentation"
+
+  - path: "docs/reviews/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Security/acceptance reviews"
+
+  - path: ".github/**"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "CI/CD workflows"
+
+  - path: "pyproject.toml"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Python project config"
+
+  - path: "requirements*.txt"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Python dependency locks"
+
+  - path: "frontend/package.json"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Frontend package config"
+
+  - path: "frontend/package-lock.json"
+    license: "Apache-2.0"
+    scope: "community"
+    notes: "Frontend dependency lock"
+
+  # Third-Party — Original Licenses (not OVF-owned)
+  - path: "services/narration/Dockerfile"
+    license: "Apache-2.0 (Dockerfile); GPL-3.0 (FFmpeg binary built by Dockerfile)"
+    scope: "third-party"
+    notes: "OVF-authored Dockerfile; builds GPL-3.0 FFmpeg binary from source with --enable-gpl --enable-version3"
+
+  - path: "services/comfyui/Dockerfile"
+    license: "Apache-2.0 (Dockerfile); GPL-3.0 (ComfyUI image)"
+    scope: "third-party"
+    notes: "OVF-authored Dockerfile; references third-party ComfyUI (GPL-3.0-only) image at pinned commit"
+
+  - path: "services/docling-ocr/**"
+    license: "Apache-2.0 (docling)"
+    scope: "third-party"
+    notes: "Docling OCR service"
+
+  # Model Weights — Independent Licenses
+  - path: "models/kokoro/**"
+    license: "Apache-2.0"
+    scope: "model"
+    notes: "Bundled at build time"
+
+  - path: "models/spacy/**"
+    license: "MIT"
+    scope: "model"
+    notes: "Bundled at build time"
+
+  - path: "models/asr/**"
+    license: "MIT"
+    scope: "model"
+    notes: "Volume-mounted; customer provides"
+
+  # Excluded from licensing (generated/temporary)
+  - path: "scan_artifacts/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Security evidence artifacts"
+
+  - path: "manifest.json"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Local Docker manifest"
+
+  - path: ".tmp*"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Temporary directories"
+
+  - path: "backups/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Backup files"
+
+  - path: "artifacts/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Build artifacts"
+
+  - path: "media/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "User media"
+
+  - path: "uploads/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "User uploads"
+
+  - path: "private-evidence/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Private evidence"
+
+  - path: "restricted-evidence/**"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Restricted evidence"
+
+  - path: "deployments/evidence-*/delivered-video.mp4"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Binary evidence"
+
+  - path: "deployments/evidence-*/delivered-package.zip"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Binary evidence"
+
+  - path: "deployments/evidence-*/delivered-narration.wav"
+    license: "N/A"
+    scope: "excluded"
+    notes: "Binary evidence"
