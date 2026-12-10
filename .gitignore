@@ -83,3 +83,8 @@ config/workflows/*-api.json
 /deployments/evidence-*/delivered-package.zip
 /deployments/evidence-*/delivered-narration.wav
 /deployments/evidence-*/__pycache__/
+
+# Security remediation artifacts: evidence, scans, temporary images.
+# Findings are preserved under docs/reviews/; raw artifacts stay local.
+scan_artifacts/
+manifest.json
