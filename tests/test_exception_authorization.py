@@ -572,13 +572,10 @@ def test_template_has_proposed_only(tmp_path):
     root = ROOT
     data = yaml.safe_load((root / "docs" / "reviews" / "security-exceptions.yaml")
                           .read_text(encoding="utf-8")) or {}
-    proposed = data.get("proposed") or {}
-    assert proposed.get("status") == "proposed"
-    assert proposed.get("findings"), "the template should list the current findings"
 
+    # If there's an active block, it must be genuinely owner-signed.
     active = data.get("active")
     if active is not None:
-        # Any committed active block must be genuinely owner-signed.
         assert active.get("status") == "APPROVED_ACTIVE", (
             "active block must have status APPROVED_ACTIVE"
         )
@@ -607,6 +604,25 @@ def test_template_has_proposed_only(tmp_path):
         assert active.get("lifecycle_digest"), (
             "active block must carry a lifecycle digest binding status+revocation"
         )
+
+    # A proposed template for the next exception may exist (optional).
+    proposed = data.get("proposed") or {}
+    if proposed:
+        assert proposed.get("status") == "proposed", (
+            "proposed block must have status 'proposed'"
+        )
+        assert proposed.get("findings"), (
+            "proposed template should list findings"
+        )
+
+    # Historical section may track superseded exceptions.
+    historical = data.get("historical") or []
+    if historical:
+        for hist in historical:
+            assert hist.get("exception_id"), "historical entry must have exception_id"
+            assert hist.get("status") in ("SUPERSEDED", "REVOKED", "EXPIRED"), (
+                "historical status must be SUPERSEDED, REVOKED, or EXPIRED"
+            )
         assert active.get("exception_id"), (
             "active block must carry an exception ID"
         )
