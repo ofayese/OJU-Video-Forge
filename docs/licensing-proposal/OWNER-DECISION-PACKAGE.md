@@ -22,20 +22,27 @@ All 12 licensing proposal documents in `docs/licensing-proposal/` have been corr
 
 ## Decision Matrix — 12 Explicit Owner Decisions Required
 
-| # | Decision Item | Document Reference | Current Status | Required Owner Action |
-|---|---------------|-------------------|----------------|----------------------|
-| 1 | **Activate Apache-2.0 as Community Edition license** | `APACHE-2.0.draft.txt` → `LICENSE` | DRAFT — unmodified official text verified | APPROVE / REJECT / MODIFY |
-| 2 | **Activate Commercial EULA template** | `COMMERCIAL-EULA.draft.md` | DRAFT — unimplemented modules removed, IP/feedback clauses fixed, exhibit numbering corrected | APPROVE / REJECT / MODIFY |
-| 3 | **Adopt DCO-only contribution policy (no CLA)** | `CONTRIBUTING.draft.md`, `LICENSE-POLICY.draft.md` | DRAFT — CLA mandate removed, DCO clarified | APPROVE / REJECT / MODIFY |
-| 4 | **Accept dual-licensing requires separate contributor agreements** | `LICENSE-DECISION.draft.md`, `LICENSE-POLICY.draft.md` | DRAFT — qualified; current DCO insufficient for commercial relicensing | ACKNOWLEDGE / PROVIDE AGREEMENTS |
-| 5 | **Accept FFmpeg GPL-3.0 / x264 GPL-2.0+ compliance requires legal review** | `LICENSE-DECISION.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | **LEGAL_REVIEW_REQUIRED** — subprocess isolation evidence documented, legal sufficiency undetermined | COMMISSION LEGAL REVIEW / ACCEPT RISK / CHANGE BUILD |
-| 6 | **Accept ComfyUI GPL-3.0-only compliance requires legal review** | `LICENSE-DECISION.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | **LEGAL_REVIEW_REQUIRED** — service isolation (HTTP API) documented, derivative work analysis undetermined | COMMISSION LEGAL REVIEW / ACCEPT RISK / REMOVE INTEGRATION |
-| 7 | **Approve Wan 2.2 model for commercial distribution** | `MODEL-LICENSES.draft.md` | **NOT_APPROVED** — license UNKNOWN | VERIFY UPSTREAM LICENSE / REPLACE MODEL / EXCLUDE |
-| 8 | **Approve spacy-curated-transformers / curated-transformers / curated-tokenizers** | `MODEL-LICENSES.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | **PENDING_VERIFICATION** — licenses UNKNOWN | VERIFY UPSTREAM / REPLACE / EXCLUDE |
-| 9 | **Approve third-party notices with pinned versions** | `THIRD-PARTY-NOTICES.draft.md` | DRAFT — versions from lockfiles, legal conclusions marked | APPROVE / UPDATE VERSIONS |
-| 10 | **Adopt trademark & brand policy** | `TRADEMARKS.draft.md` | DRAFT — placeholder email removed, brand/ dir noted missing, desktop paths corrected | APPROVE / PROVIDE CONTACT EMAIL |
-| 11 | **Adopt release compliance checklist** | `RELEASE-COMPLIANCE-CHECKLIST.md` | DRAFT — unsupported platforms removed, dynamic exception reference | APPROVE / ADD PLATFORMS |
-| 12 | **Authorize license activation (move from DRAFT to EFFECTIVE)** | All documents | **BLOCKED** — requires explicit owner approval on items 1-11 | SIGN-OFF ON ALL ABOVE |
+| # | Decision Item | Document Reference | Category | Current Status | Required Owner Action |
+|---|---------------|-------------------|----------|----------------|----------------------|
+| 1 | **Activate Apache-2.0 as Community Edition license** | `APACHE-2.0.draft.txt` → `LICENSE` | Owner approval required | DRAFT — unmodified official text verified (SHA-256: `826631be...d2d866`); no root LICENSE; pyproject.toml/package.json declare no license | APPROVE / REJECT / MODIFY |
+| 2 | **Activate Commercial EULA template** | `COMMERCIAL-EULA.draft.md` | Owner approval required | DRAFT — unimplemented modules removed, IP/feedback clauses fixed, exhibit numbering corrected | APPROVE / REJECT / MODIFY |
+| 3 | **Adopt DCO-only contribution policy (no CLA)** | `CONTRIBUTING.draft.md`, `LICENSE-POLICY.draft.md` | Owner approval required | DRAFT — CLA mandate removed, DCO clarified | APPROVE / REJECT / MODIFY |
+| 4 | **Accept dual-licensing requires separate contributor agreements** | `LICENSE-DECISION.draft.md`, `LICENSE-POLICY.draft.md` | Business decision required | DRAFT — qualified; current DCO insufficient for commercial relicensing | ACKNOWLEDGE / PROVIDE AGREEMENTS |
+| 5 | **Accept FFmpeg GPL-3.0 / x264 GPL-2.0+ compliance requires legal review** | `LICENSE-DECISION.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | Legal review required | **LEGAL_REVIEW_REQUIRED** — subprocess isolation evidence documented, legal sufficiency undetermined (evidence package: LICENSING-IMPLEMENTATION-REPORT.md §5.3.1-5.3.2) | COMMISSION LEGAL REVIEW / ACCEPT RISK / CHANGE BUILD |
+| 6 | **Accept ComfyUI GPL-3.0-only compliance requires legal review** | `LICENSE-DECISION.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | Legal review required | **LEGAL_REVIEW_REQUIRED** — service isolation (HTTP API) documented, derivative work analysis undetermined (evidence package: LICENSING-IMPLEMENTATION-REPORT.md §5.3.4) | COMMISSION LEGAL REVIEW / ACCEPT RISK / REMOVE INTEGRATION |
+| 7 | **Approve Wan 2.2 model for commercial distribution** | `MODEL-LICENSES.draft.md` | Technical verification complete — owner approval required | **VERIFIED** — Apache-2.0 confirmed via github.com/Wan-Video/Wan2.2 LICENSE.txt + HF model cards (Wan-AI/Wan2.2-T2V-A14B, I2V-A14B, TI2V-5B); commercial ✅ redistribution ✅ | APPROVE / REPLACE / EXCLUDE |
+| 8 | **Approve spacy-curated-transformers / curated-transformers / curated-tokenizers** | `MODEL-LICENSES.draft.md`, `THIRD-PARTY-NOTICES.draft.md` | Technical verification complete — owner approval required | **VERIFIED** — MIT confirmed via PyPI + GitHub (spacy-curated-transformers 0.3.1, curated-transformers 0.1.1, curated-tokenizers 0.0.10); software package licenses, not model-weight licenses | APPROVE / REPLACE / EXCLUDE |
+| 9 | **Approve third-party notices with pinned versions** | `THIRD-PARTY-NOTICES.draft.md` | Owner approval required | DRAFT — versions from lockfiles, legal conclusions marked | APPROVE / UPDATE VERSIONS |
+| 10 | **Adopt trademark & brand policy** | `TRADEMARKS.draft.md` | Owner approval required | DRAFT — placeholder email removed, brand/ dir noted missing, desktop paths corrected | APPROVE / PROVIDE CONTACT EMAIL |
+| 11 | **Adopt release compliance checklist** | `RELEASE-COMPLIANCE-CHECKLIST.md` | Owner approval required | DRAFT — unsupported platforms removed, dynamic exception reference | APPROVE / ADD PLATFORMS |
+| 12 | **Authorize license activation (move from DRAFT to EFFECTIVE)** | All documents | Owner approval required (master blocker) | **BLOCKED** — requires explicit owner approval on items 1-11 | SIGN-OFF ON ALL ABOVE |
+
+**Category legend**:
+- **Technical verification complete**: Facts verified against upstream/official sources; owner approval still required to act.
+- **Legal review required**: Legal counsel opinion needed; no clearance claimed.
+- **Business decision required**: Owner business judgment needed (no legal blocker identified).
+- **Copyright ownership unresolved**: No CLA/contributor agreement registry; joint ownership assumed but not documented.
+- **Owner approval required**: Explicit owner sign-off needed before any change takes effect.
 
 ---
 
@@ -61,6 +68,8 @@ All 12 licensing proposal documents in `docs/licensing-proposal/` have been corr
 | ComfyUI commit | `0decb39ee5b5e17c200334589fc317dbbe98310e` (GPL-3.0-only) |
 | Dependency lockfiles | `requirements.lock.txt`, `requirements-narration.lock.txt`, `requirements-narration-tts.lock.txt`, `frontend/package-lock.json` |
 | Model revisions | Documented in `MODEL-LICENSES.draft.md` with SHA-256s where available |
+| Wan 2.2 license | Apache-2.0 verified via github.com/Wan-Video/Wan2.2 LICENSE.txt + HF model cards (Wan-AI/Wan2.2-T2V-A14B, I2V-A14B, TI2V-5B) |
+| spaCy curated licenses | MIT verified via PyPI + GitHub (spacy-curated-transformers 0.3.1, curated-transformers 0.1.1, curated-tokenizers 0.0.10) |
 
 ---
 
@@ -78,11 +87,12 @@ All 12 licensing proposal documents in `docs/licensing-proposal/` have been corr
 - **Gap**: "Single product with integrated workflow" may trigger derivative work analysis; collective work doctrine unclear
 - **Required**: Legal counsel opinion on whether service isolation suffices for GPL-3.0-only compliance
 
-### 3. Unknown Model Licenses (BLOCKER for Commercial)
-- **Wan 2.2**: License UNKNOWN → CANNOT DISTRIBUTE commercially
-- **spacy-curated-transformers / curated-transformers / curated-tokenizers**: Licenses UNKNOWN
-- **kokoro voice packs**: Individual pack licenses unverified
-- **Required**: Upstream verification or replacement before commercial edition ships
+### 3. Unknown Model Licenses (PARTIALLY RESOLVED)
+- **Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B / VAE / UMT5 XXL)**: License verified as Apache-2.0 via github.com/Wan-Video/Wan2.2 LICENSE.txt + HF model cards. Technical verification complete; owner approval still required via decision matrix item 7.
+- **spacy-curated-transformers 0.3.1 / curated-transformers 0.1.1 / curated-tokenizers 0.0.10**: License verified as MIT via PyPI + GitHub. Software package licenses (not model-weight licenses). Technical verification complete; owner approval still required via decision matrix item 8.
+- **kokoro voice packs**: Individual pack licenses unverified.
+- **faster-whisper-base/small**: License assumed MIT; verify upstream.
+- **Required**: Owner sign-off on verified licenses before commercial edition ships.
 
 ### 4. Dual-Licensing Contributor Agreements (GOVERNANCE)
 - **Issue**: DCO (Developer Certificate of Origin) only covers Apache-2.0 inbound; does not grant rights for proprietary commercial relicensing
@@ -96,7 +106,7 @@ All 12 licensing proposal documents in `docs/licensing-proposal/` have been corr
 |-------|--------|
 | `LICENSE-SCOPE.draft.yaml` YAML syntax | ✅ Valid |
 | `LICENSE-INVENTORY.csv` CSV structure | ✅ Valid (43 rows) |
-| `APACHE-2.0.draft.txt` integrity | ✅ Unmodified official text (SHA-256: `b8d8393d4d9a2ede0c1678bd66299bba...`) |
+| `APACHE-2.0.draft.txt` integrity | ✅ Unmodified official text (SHA-256: `826631bed7f89b5ae502390589550f1a81dfbad1faf26f942cb0f63c67d2d866`) |
 | Cross-document path consistency | ✅ Scope uses glob patterns; inventory is granular — expected |
 | Secret scan (API keys, tokens, passwords) | ✅ Clean (only public commit SHAs found) |
 | Markdown structure | ✅ All 10 .md files parse correctly |
@@ -107,7 +117,7 @@ All 12 licensing proposal documents in `docs/licensing-proposal/` have been corr
 ## Next Steps Upon Owner Approval
 
 1. **Legal review commissioned** for Items 5 & 6 (FFmpeg, ComfyUI GPL compliance)
-2. **Model license verification** for Items 7 & 8 (Wan 2.2, spaCy curated packages)
+2. **Model license verification complete** for Items 7 & 8 (Wan 2.2 Apache-2.0 verified; spaCy curated MIT verified) — owner sign-off pending
 3. **Contributor agreement template** drafted for Item 4
 4. **Trademark contact email** provided for Item 10
 5. **All DRAFT headers removed** and documents moved to operative locations:

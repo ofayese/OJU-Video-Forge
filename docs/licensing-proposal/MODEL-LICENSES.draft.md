@@ -37,10 +37,17 @@ This document inventories AI model weights used by or configured in OJU Video Fo
 
 | Model | Publisher | Repository | Revision | SHA-256 | License | Commercial Use | Redistribution | Fine-tuning | Status |
 |-------|-----------|------------|----------|---------|---------|----------------|----------------|-------------|--------|
-| Wan2.2-T2V | WanVideo | huggingface.co/WanVideo/Wan2.2-T2V | (pinned in ComfyUI workflow) | (unknown) | (unknown) | ❓ | ❓ | ❓ | NOT_APPROVED |
-| Wan2.2-I2V | WanVideo | huggingface.co/WanVideo/Wan2.2-I2V | (pinned in ComfyUI workflow) | (unknown) | (unknown) | ❓ | ❓ | ❓ | NOT_APPROVED |
+| Wan2.2-TI2V-5B | Wan-AI | github.com/Wan-Video/Wan2.2 | main (weights: huggingface.co/Wan-AI/Wan2.2-TI2V-5B) | (per artifact) | Apache-2.0 | ✅ | ✅ | ✅ | APPROVED (verified) |
+| Wan2.2-T2V-A14B | Wan-AI | github.com/Wan-Video/Wan2.2 | main (weights: huggingface.co/Wan-AI/Wan2.2-T2V-A14B) | (per artifact) | Apache-2.0 | ✅ | ✅ | ✅ | APPROVED (verified) |
+| Wan2.2-I2V-A14B | Wan-AI | github.com/Wan-Video/Wan2.2 | main (weights: huggingface.co/Wan-AI/Wan2.2-I2V-A14B) | (per artifact) | Apache-2.0 | ✅ | ✅ | ✅ | APPROVED (verified) |
+| Wan2.2 VAE | Wan-AI | github.com/Wan-Video/Wan2.2 | main (weights: huggingface.co/Wan-AI/Wan2.2-TI2V-5B) | (per artifact) | Apache-2.0 | ✅ | ✅ | ✅ | APPROVED (verified) |
+| UMT5 XXL (text encoder) | Wan-AI | github.com/Wan-Video/Wan2.2 | main (weights: huggingface.co/Wan-AI/Wan2.2-TI2V-5B) | (per artifact) | Apache-2.0 | ✅ | ✅ | ✅ | APPROVED (verified) |
 
-**Notes**: Used via ComfyUI integration (`compose.gpu.yaml`). Model checkpoints loaded by ComfyUI at runtime. License must be verified before commercial distribution. Current status: **NOT APPROVED** for commercial use.
+**Notes**: Wan 2.2 open weights are published by Wan-AI (Alibaba) under the Apache 2.0 license. Verified against the official repository `github.com/Wan-Video/Wan2.2` (`LICENSE.txt`, Apache 2.0, January 2004) and the Hugging Face model cards (`huggingface.co/Wan-AI/Wan2.2-T2V-A14B`, `Wan2.2-I2V-A14B`, `Wan2.2-TI2V-5B`). Apache 2.0 permits commercial use, modification, and redistribution, conditioned on retaining the copyright notice and license text. The model card states Wan-AI claims no rights over generated content.
+
+**Project configuration**: `config/workflows/wan22-t2v-api.json` references checkpoints `wan2.2_ti2v_5B_fp16.safetensors` (UNET), `wan2.2_vae.safetensors` (VAE), and `umt5_xxl_fp8_e4m3fn_scaled.safetensors` (CLIP/UMT5 text encoder), loaded by ComfyUI at runtime via `compose.gpu.yaml`. Model weights are **not** bundled in OVF images; they are pulled by ComfyUI at runtime. Each checkpoint must be verified individually — approval of one does not imply approval of another.
+
+**Status rationale**: Previously marked NOT_APPROVED due to unknown license. Verified as Apache 2.0 against official sources on 2026-12-10. Technical verification complete; owner sign-off still required via decision matrix item 7 before any commercial distribution.
 
 ### 1.5 Ollama-Managed Models
 
@@ -66,11 +73,18 @@ This document inventories AI model weights used by or configured in OJU Video Fo
 
 | Model | Publisher | Repository | Revision | SHA-256 | License | Commercial Use | Redistribution | Fine-tuning | Status |
 |-------|-----------|------------|----------|---------|---------|----------------|----------------|-------------|--------|
-| spacy-curated-transformers | explosion | (part of spacy-transformers) | (pinned in requirements.lock.txt) | (unknown) | (unknown) | ❓ | ❓ | ❓ | PENDING_VERIFICATION |
-| curated-transformers | explosion | (internal) | (unknown) | (unknown) | (unknown) | ❓ | ❓ | ❓ | NOT_APPROVED |
-| curated-tokenizers | explosion | (internal) | (unknown) | (unknown) | (unknown) | ❓ | ❓ | ❓ | NOT_APPROVED |
+| spacy-curated-transformers | Explosion AI | github.com/explosion/spacy-curated-transformers | 0.3.1 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
+| curated-transformers | Explosion AI | github.com/explosion/curated-transformers | 0.1.1 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
+| curated-tokenizers | Explosion AI | github.com/explosion/curated-tokenizers | 0.0.10 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
 
-**Notes**: These packages appear in dependency lockfiles. License verification required from upstream. Marked as NOT_APPROVED or PENDING_VERIFICATION until confirmed.
+**Notes**: These are **software package licenses (MIT)**, not model-weight licenses. Verified against PyPI and the upstream GitHub repositories:
+- `spacy-curated-transformers` 0.3.1: pypi.org/project/spacy-curated-transformers/ — License: MIT; setup.cfg `license = MIT`, `license_file = LICENSE`; github.com/explosion/spacy-curated-transformers
+- `curated-transformers` 0.1.1: pypi.org/project/curated-transformers/ — License: MIT; github.com/explosion/curated-transformers LICENSE = MIT
+- `curated-tokenizers` 0.0.10: pypi.org/project/curated-tokenizers/ — License: MIT (PyPI); github.com/explosion/curated-tokenizers
+
+All three are authored by Explosion AI (contact@explosion.ai). The transformer model weights loaded at runtime by these packages are separately licensed and are not covered by the package MIT license. Package redistribution obligations: retain the MIT copyright notice and permission notice in all copies or substantial portions.
+
+**Status rationale**: Previously marked PENDING_VERIFICATION / NOT_APPROVED due to unknown license. Verified as MIT against official PyPI and GitHub sources on 2026-12-10. Technical verification complete; owner sign-off still required via decision matrix item 8 before any commercial distribution.
 
 ## 2. License Classification
 
@@ -146,13 +160,15 @@ Before any model is used in production:
 
 | Model | Blocker | Owner Decision Needed |
 |-------|---------|----------------------|
-| Wan 2.2 (T2V/I2V) | License unknown | Approve / Replace / Remove |
 | ComfyUI ControlNet models | Various unknown licenses | Audit each |
 | Ollama default models | Customer-pulled; document policy | Define customer responsibility |
-| spacy-curated-transformers | License unknown | Verify upstream |
-| curated-transformers | License unknown | Verify upstream |
-| curated-tokenizers | License unknown | Verify upstream |
 | faster-whisper-base/small | License assumed MIT | Verify upstream |
+
+**Resolved (verified against official sources, 2026-12-10)**:
+- Wan 2.2 (T2V-A14B / I2V-A14B / TI2V-5B / VAE / UMT5 XXL): Apache 2.0 — verified via github.com/Wan-Video/Wan2.2 LICENSE.txt and HF model cards.
+- spacy-curated-transformers 0.3.1: MIT — verified via PyPI and github.com/explosion/spacy-curated-transformers.
+- curated-transformers 0.1.1: MIT — verified via PyPI and github.com/explosion/curated-transformers.
+- curated-tokenizers 0.0.10: MIT — verified via PyPI and github.com/explosion/curated-tokenizers.
 
 ## 7. Evidence Citations
 
@@ -163,6 +179,10 @@ Before any model is used in production:
 | en_core_web_sm | github.com/explosion/spacy-models/releases/tag/en_core_web_sm-3.8.0 | 2026-12-10 |
 | Llama 3.2 | ai.meta.com/llama/license/ | 2026-12-10 |
 | Mistral | mistral.ai/licenses/ | 2026-12-10 |
+| Wan 2.2 (TI2V-5B / T2V-A14B / I2V-A14B) | github.com/Wan-Video/Wan2.2/blob/main/LICENSE.txt (Apache 2.0); huggingface.co/Wan-AI/Wan2.2-T2V-A14B model card | 2026-12-10 |
+| spacy-curated-transformers 0.3.1 | pypi.org/project/spacy-curated-transformers/ (License: MIT); github.com/explosion/spacy-curated-transformers/blob/main/setup.cfg (license = MIT) | 2026-12-10 |
+| curated-transformers 0.1.1 | pypi.org/project/curated-transformers/ (License: MIT); github.com/explosion/curated-transformers/blob/main/LICENSE (MIT) | 2026-12-10 |
+| curated-tokenizers 0.0.10 | pypi.org/project/curated-tokenizers/ (License: MIT); github.com/explosion/curated-tokenizers | 2026-12-10 |
 
 ---
 DRAFT — NOT APPROVED — NOT EFFECTIVE
