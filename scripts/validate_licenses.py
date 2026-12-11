@@ -610,7 +610,9 @@ def verify_owner_approval(approval_record: Path | str,
     when the record is a genuine, unmodified owner decision that:
 
       * carries a valid HMAC-SHA256 owner signature over its canonical content,
-      * binds to this license scope file (``license_scope_ref``),
+      * uses a supported record schema version,
+      * binds to this license scope file by path (``license_scope_ref``) and by
+        content digest (``license_scope_digest``),
       * binds to the requested distribution target (``distribution_target``),
       * binds to the current repository revision (``repository_revision`` ==
         ``git rev-parse HEAD``),
@@ -657,12 +659,40 @@ def verify_owner_approval(approval_record: Path | str,
     if auth_problems:
         return False, auth_problems
 
-    # Scope binding: the approval covers this license scope file.
+    # Schema version: older schemas that cannot establish license-scope content
+    # binding are rejected.
+    try:
+        record_version = int(active.get("schema_version"))
+    except (TypeError, ValueError):
+        record_version = None
+    if record_version != license_auth.SCHEMA_VERSION:
+        problems.append(
+            f"unsupported license approval schema version {record_version!r}; "
+            f"expected {license_auth.SCHEMA_VERSION}")
+
+    # Scope binding: the approval covers this license scope file (path).
     scope_ref = str(active.get("license_scope_ref", "")).strip()
     if scope_ref and scope_ref != str(scope_path):
         problems.append(
             f"license_scope_ref {scope_ref!r} does not match the scope in use "
             f"{scope_path}")
+
+    # Scope content binding (cryptographic): the approval is bound to the exact
+    # bytes of the scope file. Any edit to the scope file invalidates the record
+    # even when the path is unchanged.
+    try:
+        observed_digest = license_auth.scope_content_digest(scope_path)
+    except OSError:
+        problems.append(f"license scope file not readable: {scope_path}")
+        observed_digest = None
+    declared_digest = str(active.get("license_scope_digest", "")).strip()
+    if not declared_digest:
+        problems.append("license_scope_digest missing: record does not bind to "
+                        "license-scope content")
+    elif observed_digest is not None and declared_digest != observed_digest:
+        problems.append(
+            "license_scope_digest does not match the license-scope file "
+            "contents (scope changed after signing)")
 
     # Distribution target binding.
     if str(active.get("distribution_target", "")).strip() != target:

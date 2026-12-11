@@ -45,6 +45,7 @@ import hashlib
 import hmac
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 
 # Fields that are part of the signed content, in a fixed order. Anything outside
 # this set is ignored for hashing so incidental formatting cannot be used to
@@ -54,8 +55,10 @@ from datetime import datetime, timezone
 # They are bound instead by lifecycle_digest() so a revoked / retired record can
 # never be revived by an edit that lacks the signing key.
 SIGNED_FIELDS = (
+    "schema_version",
     "approval_id",
     "license_scope_ref",
+    "license_scope_digest",
     "scope_paths",
     "license",
     "distribution_target",
@@ -65,6 +68,10 @@ SIGNED_FIELDS = (
     "expires",
     "owner_statement",
 )
+
+# Current record schema version. Records created under an older schema that
+# cannot establish license-scope content binding are rejected by the gate.
+SCHEMA_VERSION = 1
 
 LIFECYCLE_STATES = (
     "DRAFT",
@@ -102,6 +109,17 @@ def canonical_bytes(record: dict) -> bytes:
 
 def content_digest(record: dict) -> str:
     return hashlib.sha256(canonical_bytes(record)).hexdigest()
+
+
+def scope_content_digest(path: Path | str) -> str:
+    """SHA-256 of the exact bytes of the license-scope file.
+
+    Used to bind an approval record to the *contents* of the scope file, not
+    merely its path. Any edit to the scope file (even one that preserves the
+    path) changes this digest and invalidates the record's content binding.
+    """
+    data = Path(path).read_bytes()
+    return hashlib.sha256(data).hexdigest()
 
 
 def lifecycle_digest(record: dict) -> str:

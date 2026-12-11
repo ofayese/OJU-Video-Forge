@@ -23,9 +23,12 @@ APPROVAL_NOW = "2026-12-11T00:00:00Z"
 def _license_record(**over):
     """Build a genuinely owner-signed license approval record bound to HEAD."""
     revision = vl._repository_revision() or "0" * 40
+    scope_digest = license_auth.scope_content_digest(vl.SCOPE_YAML)
     body = {
+        "schema_version": license_auth.SCHEMA_VERSION,
         "approval_id": "LIC-APPROVAL-TEST-001",
         "license_scope_ref": str(vl.SCOPE_YAML),
+        "license_scope_digest": scope_digest,
         "scope_paths": ["app/**", "frontend/**"],
         "license": "Apache-2.0",
         "distribution_target": "community",
@@ -314,6 +317,82 @@ def test_main_release_gate_mismatched_scope_blocks(monkeypatch, tmp_path):
     record_file, key_file = _materialise_approval(tmp_path, record)
     rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
     assert rc == 1
+
+
+def test_main_release_gate_scope_content_modified_blocks(monkeypatch, tmp_path):
+    """Changing the scope file contents invalidates the record even when the
+    path is unchanged (cryptographic content binding)."""
+    scope_copy = tmp_path / "LICENSE-SCOPE.draft.yaml"
+    scope_copy.write_text(vl.SCOPE_YAML.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(vl, "SCOPE_YAML", scope_copy)
+    record = _license_record()
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    # Modify the scope file content without changing its path.
+    scope_copy.write_text(
+        scope_copy.read_text(encoding="utf-8")
+        + "\n# post-signature edit that must not be honored\n",
+        encoding="utf-8",
+    )
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_attacker_key_signature_blocks(monkeypatch, tmp_path):
+    """A signature made with an attacker-controlled key must not authorize
+    release-gate enforcement when verification uses the owner's trusted key."""
+    record = _license_record()
+    attacker_key = b"attacker-controlled-key-not-trusted"
+    record["authorization"]["signature"] = license_auth.sign(record, attacker_key)
+    record["authorization"]["signed_digest"] = license_auth.content_digest(record)
+    record_file = tmp_path / "approval.yaml"
+    record_file.write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    # Verification uses the owner key, which does not match the attacker's
+    # signature -> fail closed.
+    key_file = tmp_path / "key"
+    key_file.write_bytes(KEY)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_draft_status_blocks(monkeypatch, tmp_path):
+    """Only APPROVED_ACTIVE may authorize; DRAFT / PENDING_OWNER_APPROVAL fail closed."""
+    for status in ("DRAFT", "PENDING_OWNER_APPROVAL", "EXPIRED", "REMEDIATED"):
+        record = _license_record(status=status)
+        record_file, key_file = _materialise_approval(tmp_path, record)
+        rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+        assert rc == 1, f"status {status} should be rejected"
+
+
+def test_verify_owner_approval_unsupported_schema_version_blocks(tmp_path):
+    """A legacy record under an older schema that cannot establish
+    license-scope content binding is rejected."""
+    record = _license_record(schema_version=99)
+    # Re-sign so the signature is valid over schema_version=99 content.
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    record["lifecycle_digest"] = license_auth.lifecycle_digest(record)
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    tmp_path.joinpath("key").write_bytes(KEY)
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", tmp_path / "key", "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("schema version" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_malformed_yaml_blocks(tmp_path):
+    tmp_path.joinpath("approval.yaml").write_text("active: [broken\n", encoding="utf-8")
+    tmp_path.joinpath("key").write_bytes(KEY)
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", tmp_path / "key", "community", vl.SCOPE_YAML)
+    assert not ok
 
 
 def test_advisory_ignores_approval_record_and_never_blocks(monkeypatch, tmp_path):
