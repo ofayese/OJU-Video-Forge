@@ -4,13 +4,68 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from scripts import license_authorization as license_auth  # noqa: E402
 from scripts import validate_licenses as vl  # noqa: E402
+
+# Test-only signing key. Never protects a real approval; mirrors the pattern in
+# tests/test_exception_authorization.py.
+KEY = b"test-only-license-approval-key-not-for-production"
+APPROVAL_NOW = "2026-12-11T00:00:00Z"
+
+
+def _license_record(**over):
+    """Build a genuinely owner-signed license approval record bound to HEAD."""
+    revision = vl._repository_revision() or "0" * 40
+    body = {
+        "approval_id": "LIC-APPROVAL-TEST-001",
+        "license_scope_ref": str(vl.SCOPE_YAML),
+        "scope_paths": ["app/**", "frontend/**"],
+        "license": "Apache-2.0",
+        "distribution_target": "community",
+        "repository_revision": revision,
+        "owner": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "expires": "2099-12-31T23:59:59Z",
+        "status": "APPROVED_ACTIVE",
+        "revoked": False,
+        "owner_statement": "I approve the Apache-2.0 Community Edition license for community distribution.",
+    }
+    body.update(over)
+    body["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(body, KEY),
+        "signed_digest": license_auth.content_digest(body),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": body["owner_statement"],
+    }
+    body["lifecycle_digest"] = license_auth.lifecycle_digest(body)
+    return body
+
+
+def _materialise_approval(tmp_path, record, *, with_key=True):
+    record_file = tmp_path / "approval.yaml"
+    record_file.write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    key_file = tmp_path / "key"
+    if with_key:
+        key_file.write_bytes(KEY)
+    return record_file, key_file
+
+
+def _run_release_gate_cli(monkeypatch, record_file, key_file, target="community"):
+    monkeypatch.setattr(sys, "argv", ["validate_licenses.py", "--release-gate",
+                                      "--target", target,
+                                      "--owner-approval-record", str(record_file),
+                                      "--owner-signing-key-file", str(key_file)])
+    return vl.main()
 
 
 def _write_scope(tmp_path: Path, entries: list[dict]) -> Path:
@@ -171,11 +226,153 @@ def test_main_release_gate_without_auth_exits_nonzero(monkeypatch):
     assert rc == 1
 
 
-def test_main_release_gate_with_auth_exits_zero(monkeypatch):
+def test_main_release_gate_with_verified_owner_approval_exits_zero(monkeypatch, tmp_path):
+    """A genuinely signed owner approval record activates release-gate enforcement."""
+    record = _license_record()
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 0
+
+
+def test_main_release_gate_forged_bare_owner_authorized_flag_rejected(monkeypatch):
+    """The legacy bare --owner-authorized flag is no longer accepted as authorization.
+
+    Supplying it must not bypass the gate: argparse rejects the unknown flag
+    (exit 2) rather than treating it as an owner decision.
+    """
     monkeypatch.setattr(sys, "argv", ["validate_licenses.py", "--release-gate",
                                       "--target", "community", "--owner-authorized"])
+    with pytest.raises(SystemExit) as exc:
+        vl.main()
+    assert exc.value.code == 2
+
+
+def test_main_release_gate_without_approval_record_exits_nonzero(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["validate_licenses.py", "--release-gate",
+                                      "--target", "community"])
+    rc = vl.main()
+    assert rc == 1
+
+
+def test_main_release_gate_incomplete_authorization_blocks(monkeypatch, tmp_path):
+    """Supplying only one of --owner-approval-record / --owner-signing-key-file fails closed."""
+    record_file = tmp_path / "approval.yaml"
+    record_file.write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["validate_licenses.py", "--release-gate",
+                                      "--target", "community",
+                                      "--owner-approval-record", str(record_file)])
+    rc = vl.main()
+    assert rc == 1
+
+
+def test_main_release_gate_missing_signing_key_blocks(monkeypatch, tmp_path):
+    record = _license_record()
+    record_file, _ = _materialise_approval(tmp_path, record, with_key=False)
+    rc = _run_release_gate_cli(monkeypatch, record_file, tmp_path / "missing.key")
+    assert rc == 1
+
+
+def test_main_release_gate_tampered_signature_blocks(monkeypatch, tmp_path):
+    record = _license_record()
+    # Mutate the signature after signing: the record is no longer genuine.
+    record["authorization"]["signature"] = "0" * 64
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_expired_approval_blocks(monkeypatch, tmp_path):
+    record = _license_record(expires="2026-11-01T00:00:00Z")
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_revoked_approval_blocks(monkeypatch, tmp_path):
+    record = _license_record(status="REVOKED", revoked=True)
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_mismatched_revision_blocks(monkeypatch, tmp_path):
+    record = _license_record(repository_revision="0" * 40)
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_main_release_gate_mismatched_target_blocks(monkeypatch, tmp_path):
+    record = _license_record(distribution_target="commercial")
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file, target="community")
+    assert rc == 1
+
+
+def test_main_release_gate_mismatched_scope_blocks(monkeypatch, tmp_path):
+    record = _license_record(license_scope_ref="docs/licensing-proposal/other.yaml")
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    rc = _run_release_gate_cli(monkeypatch, record_file, key_file)
+    assert rc == 1
+
+
+def test_advisory_ignores_approval_record_and_never_blocks(monkeypatch, tmp_path):
+    """Advisory mode stays read-only and non-blocking even with an approval record present."""
+    record = _license_record()
+    record_file, key_file = _materialise_approval(tmp_path, record)
+    monkeypatch.setattr(sys, "argv", ["validate_licenses.py", "--advisory",
+                                      "--owner-approval-record", str(record_file),
+                                      "--owner-signing-key-file", str(key_file)])
     rc = vl.main()
     assert rc == 0
+
+
+def test_license_authorization_verify_direct():
+    record = _license_record()
+    good = license_auth.Authorization(
+        "hmac-sha256", record["authorization"]["signature"],
+        record["authorization"]["signed_digest"],
+        record["authorization"]["approved_by"],
+        record["authorization"]["approved_at"],
+        record["authorization"]["owner_statement"],
+    )
+    assert license_auth.verify(record, good, KEY) == []
+    bad = license_auth.Authorization("hmac-sha256", "deadbeef",
+                                     record["authorization"]["signed_digest"])
+    assert license_auth.verify(record, bad, KEY)
+
+
+def test_run_release_gate_requires_verified_authorization(tmp_path, monkeypatch):
+    scope = _write_scope(tmp_path, [
+        {"path": "app/**", "license": "Apache-2.0", "scope": "community"},
+    ])
+    monkeypatch.setattr(vl, "SCOPE_YAML", scope)
+    monkeypatch.setattr(vl, "THIRD_PARTY_NOTICES", tmp_path / "nope.md")
+    monkeypatch.setattr(vl, "MODEL_LICENSES", tmp_path / "nope2.md")
+    findings: list = []
+    vl.run_release_gate([], [], {}, findings, target="community", owner_authorized=False)
+    assert any(f.code == "RELEASE-GATE-NOT-AUTHORIZED" for f in findings)
+
+
+def test_verify_owner_approval_tampered_scope_blocks(tmp_path, monkeypatch):
+    record = _license_record(license_scope_ref="docs/licensing-proposal/other.yaml")
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    tmp_path.joinpath("key").write_bytes(KEY)
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", tmp_path / "key", "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("license_scope_ref" in p for p in problems)
+
+
+def test_verify_owner_approval_missing_key_fails_closed(tmp_path, monkeypatch):
+    record = _license_record()
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", tmp_path / "missing.key", "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("signing key" in p.lower() for p in problems)
 
 
 def test_json_output(monkeypatch, capsys):
