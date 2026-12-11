@@ -11,8 +11,12 @@ Two modes:
   * --advisory  (default)  Read-only gap report.  Exits 0 even when gaps
     are found; suitable for local development and review.
   * --release-gate         Fails closed for missing mandatory license
-    evidence.  Requires --owner-authorized and --target before enforcement
-    is activated.  Not wired into any deployment or public-release workflow.
+    evidence.  Enforcement is activated only by a verified, independently
+    signed owner approval record (--owner-approval-record plus
+    --owner-signing-key-file) bound to the license scope, distribution
+    target, and repository revision.  A bare --owner-authorized flag is no
+    longer accepted as authorization.  Not wired into any deployment or
+    public-release workflow.
 
 SPDX license identifiers are used where applicable.
 """
@@ -22,15 +26,22 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts import license_authorization as license_auth  # noqa: E402
+
 LICENSING_DIR = ROOT / "docs" / "licensing-proposal"
 
 SCOPE_YAML = LICENSING_DIR / "LICENSE-SCOPE.draft.yaml"
@@ -527,7 +538,12 @@ def run_release_gate(entries: list[dict[str, Any]],
                      findings: list[Finding],
                      target: str,
                      owner_authorized: bool) -> None:
-    """Release-gate mode: fails closed for missing mandatory evidence."""
+    """Release-gate mode: fails closed for missing mandatory evidence.
+
+    ``owner_authorized`` is True only when the caller (the CLI) has presented
+    a verified, independently signed owner approval record. The gate itself
+    never treats a command-line flag as authorization.
+    """
     if not owner_authorized:
         findings.append(Finding(
             "error", "RELEASE-GATE-NOT-AUTHORIZED",
@@ -561,6 +577,209 @@ def run_release_gate(entries: list[dict[str, Any]],
 
 
 # ---------------------------------------------------------------------------
+# Owner approval verification (fail-closed)
+# ---------------------------------------------------------------------------
+
+def _repository_revision() -> str | None:
+    """Return ``git rev-parse HEAD`` for this repository, or None if unavailable.
+
+    The approval record is bound to the exact repository revision it was
+    approved for. If the revision cannot be determined the gate fails closed:
+    no approval is valid without a known revision to bind to.
+    """
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    revision = result.stdout.strip()
+    return revision or None
+
+
+def _display_path(path: Path | str) -> str:
+    """Return a display-friendly path string (repo-relative when possible)."""
+    p = Path(path)
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(p)
+
+
+def _resolve_signing_key(cli_key_file: Path | str | None) -> bytes | None:
+    """Resolve the owner verification key from a protected source.
+
+    Precedence:
+      1. ``LICENSE_APPROVAL_SIGNING_KEY`` environment variable (raw key bytes).
+      2. ``LICENSE_APPROVAL_SIGNING_KEY_FILE`` environment variable (path to a
+         key file outside the repository).
+      3. The caller-supplied ``--owner-signing-key-file`` CLI argument (local
+         development only; production workflows must use the env var so an
+         untrusted caller cannot supply their own key and self-authorize).
+
+    Returns None when no key source is available, which fails closed.
+    """
+    raw_key = os.environ.get("LICENSE_APPROVAL_SIGNING_KEY")
+    if raw_key and raw_key.strip():
+        return raw_key.strip().encode("utf-8")
+    key_file_env = os.environ.get("LICENSE_APPROVAL_SIGNING_KEY_FILE")
+    if key_file_env and key_file_env.strip():
+        try:
+            return Path(key_file_env.strip()).read_bytes().strip()
+        except OSError:
+            return None
+    if cli_key_file is not None:
+        try:
+            return Path(cli_key_file).read_bytes().strip()
+        except OSError:
+            return None
+    return None
+    return None
+
+
+def verify_owner_approval(approval_record: Path | str,
+                          key: bytes | None,
+                          target: str,
+                          scope_path: Path | str = SCOPE_YAML,
+                          now: datetime | None = None) -> tuple[bool, list[str]]:
+    """Verify an owner approval record and bind it to the release-gate context.
+
+    Returns ``(owner_authorized, problems)``. ``owner_authorized`` is True only
+    when the record is a genuine, unmodified owner decision that:
+
+      * carries a valid HMAC-SHA256 owner signature over its canonical content,
+      * uses a supported record schema version,
+      * binds to this license scope file by path (``license_scope_ref``) and by
+        content digest (``license_scope_digest``),
+      * binds to the requested distribution target (``distribution_target``),
+      * binds to the current repository revision (``repository_revision`` ==
+        ``git rev-parse HEAD``),
+      * is currently valid (``status`` == APPROVED_ACTIVE, not revoked, not
+        expired, and a non-future ``approved_at``).
+
+    Any shortcoming fails closed: ``owner_authorized`` is False and the
+    problems describe why.
+    """
+    now = datetime.now(timezone.utc) if now is None else now
+    problems: list[str] = []
+    if key is None:
+        key = _resolve_signing_key(None)
+    if key is None:
+        return False, ["license approval signing key unavailable: set "
+                       "LICENSE_APPROVAL_SIGNING_KEY or "
+                       "LICENSE_APPROVAL_SIGNING_KEY_FILE, or pass a readable "
+                       "--owner-signing-key-file"]
+
+    try:
+        data = yaml.safe_load(Path(approval_record).read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        return False, [f"license approval record not found: {approval_record}"]
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        return False, [f"license approval record is not valid YAML: {exc}"]
+    if not isinstance(data, dict):
+        return False, ["license approval record must be a mapping"]
+    active = data.get("active")
+    if not isinstance(active, dict):
+        return False, ["license approval record has no 'active' owner decision block"]
+
+    # Cryptographic authorization: a genuine owner decision, not a tampered copy.
+    auth_data = active.get("authorization")
+    if not isinstance(auth_data, dict):
+        auth_data = {}
+    auth = license_auth.Authorization(
+        algorithm=str(auth_data.get("algorithm", "")),
+        signature=str(auth_data.get("signature", "")),
+        signed_digest=str(auth_data.get("signed_digest", "")),
+        approved_by=str(auth_data.get("approved_by", "")),
+        approved_at=str(auth_data.get("approved_at", "")),
+        owner_statement=str(auth_data.get("owner_statement", "")),
+    )
+    auth_problems = license_auth.verify(active, auth, key, now=now)
+    if auth_problems:
+        return False, auth_problems
+
+    # Schema version: older schemas that cannot establish license-scope content
+    # binding are rejected.
+    try:
+        record_version = int(active.get("schema_version"))
+    except (TypeError, ValueError):
+        record_version = None
+    if record_version != license_auth.SCHEMA_VERSION:
+        problems.append(
+            f"unsupported license approval schema version {record_version!r}; "
+            f"expected {license_auth.SCHEMA_VERSION}")
+
+    # Scope binding: the approval covers this license scope file (path).
+    # A missing or blank reference is rejected outright; relative references
+    # are resolved against the repository root for cross-platform comparison.
+    scope_ref = str(active.get("license_scope_ref", "")).strip()
+    if not scope_ref:
+        problems.append("license_scope_ref missing: record does not bind to "
+                        "license-scope path")
+    else:
+        ref_path = Path(scope_ref)
+        if not ref_path.is_absolute():
+            ref_path = (ROOT / ref_path).resolve()
+        else:
+            ref_path = ref_path.resolve()
+        if ref_path != Path(scope_path).resolve():
+            problems.append(
+                f"license_scope_ref {scope_ref!r} does not match the scope in use "
+                f"{_display_path(scope_path)}")
+
+    # Scope content binding (cryptographic): the approval is bound to the exact
+    # bytes of the scope file. Any edit to the scope file invalidates the record
+    # even when the path is unchanged.
+    try:
+        observed_digest = license_auth.scope_content_digest(scope_path)
+    except OSError:
+        problems.append(f"license scope file not readable: {scope_path}")
+        observed_digest = None
+    declared_digest = str(active.get("license_scope_digest", "")).strip()
+    if not declared_digest:
+        problems.append("license_scope_digest missing: record does not bind to "
+                        "license-scope content")
+    elif observed_digest is not None and declared_digest != observed_digest:
+        problems.append(
+            "license_scope_digest does not match the license-scope file "
+            "contents (scope changed after signing)")
+
+    # Distribution target binding.
+    if str(active.get("distribution_target", "")).strip() != target:
+        problems.append(
+            f"distribution_target {active.get('distribution_target')!r} does "
+            f"not match the release target {target!r}")
+
+    # Repository revision binding: the approval is for this exact revision.
+    revision = _repository_revision()
+    if not revision:
+        problems.append("repository revision unavailable (not a git repository)")
+    elif str(active.get("repository_revision", "")).strip() != revision:
+        problems.append(
+            f"repository_revision {active.get('repository_revision')!r} does "
+            f"not match the current revision {revision}")
+
+    # The accountable owner must state the decision being made. The signed
+    # top-level owner_statement is HMAC-protected; the authorization block's
+    # copy must match it, preventing a caller from inserting arbitrary text.
+    signed_statement = str(active.get("owner_statement", "")).strip()
+    if not signed_statement:
+        problems.append("no owner statement recorded for the approval")
+    elif str(auth.owner_statement).strip() != signed_statement:
+        problems.append("authorization owner_statement does not match the "
+                        "signed owner_statement")
+
+    if problems:
+        return False, problems
+    return True, []
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -574,8 +793,12 @@ def main() -> int:
                       help="fail-closed release-gate validation")
     parser.add_argument("--target", choices=["community", "commercial"],
                         help="distribution target for release-gate mode")
-    parser.add_argument("--owner-authorized", action="store_true",
-                        help="owner authorization for release-gate enforcement")
+    parser.add_argument("--owner-approval-record", type=Path,
+                        help="path to a signed owner approval record YAML "
+                             "(required to activate release-gate enforcement)")
+    parser.add_argument("--owner-signing-key-file", type=Path,
+                        help="owner verification key for the approval record "
+                             "(required to activate release-gate enforcement)")
     parser.add_argument("--json", action="store_true",
                         help="emit machine-readable JSON report")
     args = parser.parse_args()
@@ -588,9 +811,27 @@ def main() -> int:
     files = tracked_files()
     manifests = load_dependency_manifests()
 
+    owner_authorized = False
+    if release_gate:
+        key = _resolve_signing_key(args.owner_signing_key_file)
+        if args.owner_approval_record and key is not None:
+            owner_authorized, auth_problems = verify_owner_approval(
+                args.owner_approval_record, key,
+                args.target or "community", SCOPE_YAML)
+            for problem in auth_problems:
+                findings.append(Finding(
+                    "error", "RELEASE-GATE-AUTHORIZATION-PROBLEM", problem))
+        elif args.owner_approval_record:
+            findings.append(Finding(
+                "error", "RELEASE-GATE-INCOMPLETE-AUTHORIZATION",
+                "release-gate enforcement requires a readable signing key: "
+                "set LICENSE_APPROVAL_SIGNING_KEY or "
+                "LICENSE_APPROVAL_SIGNING_KEY_FILE, or pass "
+                "--owner-signing-key-file"))
+
     if release_gate:
         run_release_gate(entries, files, manifests, findings,
-                         args.target or "community", args.owner_authorized)
+                         args.target or "community", owner_authorized)
     else:
         run_advisory(entries, files, manifests, findings)
 
@@ -598,7 +839,7 @@ def main() -> int:
     print(output)
 
     errors = [f for f in findings if f.severity == "error"]
-    if release_gate and (errors or not args.owner_authorized):
+    if release_gate and (errors or not owner_authorized):
         print("\nRELEASE-GATE: FAIL (mandatory evidence missing or not owner-authorized)",
               file=sys.stderr)
         return 1
