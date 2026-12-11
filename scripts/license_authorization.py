@@ -23,14 +23,16 @@ The record content is bound to:
   * the approved license scope (`license_scope_ref` + `scope_paths` + `license`),
   * the distribution target (`distribution_target`),
   * the repository revision (`repository_revision`, checked against `git rev-parse HEAD`),
-  * the authorization lifecycle (`status` must be APPROVED_ACTIVE, `revoked` must
-    be false, both bound by a lifecycle digest so an edit cannot revive or
-    re-approve a record without re-signing),
+  * the authorization lifecycle (`status` and `revoked` are HMAC-signed fields,
+    so an edit cannot revive or re-approve a record without the owner's key),
   * the validity window (`approved_at`, `expires`).
 
 Trust boundary (explicit):
-  * The signing key lives outside this repository, in a secret store. A public
-    key file here is informational only and can never authorize anything.
+  * The signing key lives outside this repository, in a secret store. The gate
+    verifies with an independently provisioned owner key (via the
+    `LICENSE_APPROVAL_SIGNING_KEY` or `LICENSE_APPROVAL_SIGNING_KEY_FILE`
+    environment variable), never with a caller-supplied key. A public key file
+    here is informational only and can never authorize anything.
   * Missing key, missing signature, unknown record shape, or a checksum /
     signature mismatch all fail closed (return a problem string; never "allowed").
   * Advisory mode is unaffected: it stays read-only, non-blocking, and never
@@ -50,10 +52,8 @@ from pathlib import Path
 # Fields that are part of the signed content, in a fixed order. Anything outside
 # this set is ignored for hashing so incidental formatting cannot be used to
 # smuggle a change past verification, and cosmetic reordering never breaks it.
-# status and revoked are deliberately excluded from the content digest: they are
-# lifecycle booleans, so flipping them restores the exact signed content bytes.
-# They are bound instead by lifecycle_digest() so a revoked / retired record can
-# never be revived by an edit that lacks the signing key.
+# status and revoked are signed fields: flipping them invalidates the HMAC so
+# a revoked / retired record cannot be revived without the owner's key.
 SIGNED_FIELDS = (
     "schema_version",
     "approval_id",
@@ -63,6 +63,8 @@ SIGNED_FIELDS = (
     "license",
     "distribution_target",
     "repository_revision",
+    "status",
+    "revoked",
     "owner",
     "approved_at",
     "expires",
@@ -122,40 +124,37 @@ def scope_content_digest(path: Path | str) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def lifecycle_digest(record: dict) -> str:
-    """Digest binding status + revocation to the signed content.
-
-    ``content_digest`` intentionally covers only the descriptive fields, so
-    editing ``status``/``revoked`` never invalidates the content signature.
-    ``status``/``revoked`` are booleans: flipping them restores the exact signed
-    content bytes and would silently re-activate a record the owner revoked.
-    This digest covers the full content plus the lifecycle fields, so a revoked
-    (or otherwise retired) record can never be revived by an edit that lacks the
-    signing key.
-    """
-    import json
-
-    subset = {field: record.get(field) for field in SIGNED_FIELDS}
-    subset["status"] = str(record.get("status", "")).upper()
-    subset["revoked"] = record.get("revoked") is True
-    return hashlib.sha256(
-        json.dumps(subset, sort_keys=True, separators=(",", ":"),
-                   ensure_ascii=False).encode("utf-8")
-    ).hexdigest()
-
-
 def sign(record: dict, key: bytes) -> str:
     """HMAC-SHA256 over the canonical record, as lowercase hex."""
     return hmac.new(key, canonical_bytes(record), hashlib.sha256).hexdigest()
 
 
-def verify(record: dict, auth: Authorization, key: bytes | None) -> list[str]:
+def _parse_timezone_aware(value: str, field: str) -> list[str]:
+    """Parse a timezone-aware ISO-8601 timestamp and reject naive or malformed values.
+
+    Returns a list of problem strings (empty when valid). Callers apply
+    field-specific range checks (e.g. approved_at must not be in the future;
+    expires must not be in the past).
+    """
+    problems: list[str] = []
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        problems.append(f"{field} is not ISO-8601: {value!r}")
+        return problems
+    if parsed.tzinfo is None:
+        problems.append(f"{field} is timezone-less: {value!r}")
+    return problems
+
+
+def verify(record: dict, auth: Authorization, key: bytes | None, now: datetime | None = None) -> list[str]:
     """Return the reasons the authorization is NOT valid (empty => valid).
 
     This is deliberately the inverse of ``allowed()`` so callers cannot forget
     that an empty list means "genuine". Missing key or missing signature is a
     problem, never a pass.
     """
+    now = datetime.now(timezone.utc) if now is None else now
     problems: list[str] = []
     if not key:
         return ["no verification key provided (LICENSE_APPROVAL_SIGNING_KEY unset)"]
@@ -169,30 +168,40 @@ def verify(record: dict, auth: Authorization, key: bytes | None) -> list[str]:
     recomputed = content_digest(record)
     if auth.signed_digest and auth.signed_digest != recomputed:
         problems.append("record digest does not match the signed digest")
-    # Status/revocation may not be changed without a new signature: only an
-    # APPROVED_ACTIVE signing may activate, and a signed lifecycle_digest (written
-    # by the signing tool) must match, otherwise the record was revived.
-    lifecycle_signed = record.get("lifecycle_digest")
-    if lifecycle_signed and lifecycle_signed != lifecycle_digest(record):
-        problems.append("status/revocation changed since the record was signed")
 
-    # Lifecycle consistency: only APPROVED_ACTIVE may authorize.
+    # Lifecycle consistency: only APPROVED_ACTIVE may authorize. These fields
+    # are HMAC-signed so they cannot be flipped without the owner's key.
     status = str(record.get("status", "")).upper()
     if status != "APPROVED_ACTIVE":
         problems.append(f"status {status or '<missing>'!r} is not APPROVED_ACTIVE")
     if record.get("revoked") is True:
         problems.append("record is revoked")
 
-    # Expiry is enforced here too, in case the gate is skipped in a local run.
+    # Approval timestamp: must be present, timezone-aware, and not in the future.
+    approved_at = record.get("approved_at")
+    if not approved_at:
+        problems.append("record has no approved_at field")
+    else:
+        problems.extend(_parse_timezone_aware(approved_at, "approved_at"))
+        try:
+            parsed_approved = datetime.fromisoformat(str(approved_at).replace("Z", "+00:00"))
+        except ValueError:
+            pass
+        else:
+            if parsed_approved.tzinfo is not None and parsed_approved > now:
+                problems.append(f"approved_at is in the future: {approved_at}")
+
+    # Expiry: must be present, timezone-aware, and not already expired.
     expires = record.get("expires")
     if not expires:
         problems.append("record has no expires field")
     else:
+        problems.extend(_parse_timezone_aware(expires, "expires"))
         try:
             exp = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
         except ValueError:
-            problems.append(f"expires is not ISO-8601: {expires!r}")
+            pass
         else:
-            if exp <= datetime.now(timezone.utc):
+            if exp.tzinfo is not None and exp <= now:
                 problems.append(f"expired at {expires}")
     return problems

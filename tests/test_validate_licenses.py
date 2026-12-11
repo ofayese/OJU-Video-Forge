@@ -49,7 +49,6 @@ def _license_record(**over):
         "approved_at": APPROVAL_NOW,
         "owner_statement": body["owner_statement"],
     }
-    body["lifecycle_digest"] = license_auth.lifecycle_digest(body)
     return body
 
 
@@ -377,12 +376,10 @@ def test_verify_owner_approval_unsupported_schema_version_blocks(tmp_path):
         "approved_at": APPROVAL_NOW,
         "owner_statement": record["owner_statement"],
     }
-    record["lifecycle_digest"] = license_auth.lifecycle_digest(record)
     tmp_path.joinpath("approval.yaml").write_text(
         yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
-    tmp_path.joinpath("key").write_bytes(KEY)
     ok, problems = vl.verify_owner_approval(
-        tmp_path / "approval.yaml", tmp_path / "key", "community", vl.SCOPE_YAML)
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
     assert not ok
     assert any("schema version" in p.lower() for p in problems)
 
@@ -437,9 +434,8 @@ def test_verify_owner_approval_tampered_scope_blocks(tmp_path, monkeypatch):
     record = _license_record(license_scope_ref="docs/licensing-proposal/other.yaml")
     tmp_path.joinpath("approval.yaml").write_text(
         yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
-    tmp_path.joinpath("key").write_bytes(KEY)
     ok, problems = vl.verify_owner_approval(
-        tmp_path / "approval.yaml", tmp_path / "key", "community", vl.SCOPE_YAML)
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
     assert not ok
     assert any("license_scope_ref" in p for p in problems)
 
@@ -449,9 +445,201 @@ def test_verify_owner_approval_missing_key_fails_closed(tmp_path, monkeypatch):
     tmp_path.joinpath("approval.yaml").write_text(
         yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
     ok, problems = vl.verify_owner_approval(
-        tmp_path / "approval.yaml", tmp_path / "missing.key", "community", vl.SCOPE_YAML)
+        tmp_path / "approval.yaml", None, "community", vl.SCOPE_YAML)
     assert not ok
     assert any("signing key" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_lifecycle_tampering_blocks(tmp_path):
+    """Changing status/revoked without re-signing is caught by the HMAC."""
+    record = _license_record(status="REVOKED", revoked=True)
+    # Re-sign with the original (now-stale) signature but altered lifecycle:
+    # flipping revoked to False without the key should fail because revoked is
+    # an HMAC-signed field.
+    record["revoked"] = False
+    record["status"] = "APPROVED_ACTIVE"
+    # Do NOT re-sign; the existing signature covers the old lifecycle values.
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("signature" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_blank_scope_ref_blocks(tmp_path):
+    """A missing or blank license_scope_ref is rejected outright."""
+    record = _license_record(license_scope_ref="")
+    # Re-sign over the blank ref so the signature itself is valid.
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("license_scope_ref missing" in p for p in problems)
+
+
+def test_verify_owner_approval_relative_scope_ref_resolves(tmp_path):
+    """A repo-relative license_scope_ref is resolved against the repository root."""
+    record = _license_record()
+    record["license_scope_ref"] = "docs/licensing-proposal/LICENSE-SCOPE.draft.yaml"
+    record["license_scope_digest"] = license_auth.scope_content_digest(vl.SCOPE_YAML)
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert ok, problems
+
+
+def test_verify_owner_approval_mismatched_relative_scope_ref_blocks(tmp_path):
+    """A repo-relative license_scope_ref pointing at the wrong file is rejected."""
+    record = _license_record()
+    record["license_scope_ref"] = "docs/licensing-proposal/other.yaml"
+    record["license_scope_digest"] = license_auth.scope_content_digest(vl.SCOPE_YAML)
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("license_scope_ref" in p for p in problems)
+
+
+def test_verify_owner_approval_future_approved_at_blocks(tmp_path):
+    """An approved_at in the future is rejected."""
+    record = _license_record(approved_at="2099-12-31T23:59:59Z")
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": record["approved_at"],
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("future" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_missing_approved_at_blocks(tmp_path):
+    """A missing approved_at is rejected."""
+    record = _license_record()
+    del record["approved_at"]
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("approved_at" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_timezone_less_expiry_blocks(tmp_path):
+    """A timezone-less expires value is rejected."""
+    record = _license_record(expires="2099-12-31T23:59:59")
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": APPROVAL_NOW,
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("timezone-less" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_timezone_less_approved_at_blocks(tmp_path):
+    """A timezone-less approved_at value is rejected."""
+    record = _license_record(approved_at="2026-12-11T00:00:00")
+    record["authorization"] = {
+        "algorithm": "hmac-sha256",
+        "signature": license_auth.sign(record, KEY),
+        "signed_digest": license_auth.content_digest(record),
+        "approved_by": "owner@example.test",
+        "approved_at": record["approved_at"],
+        "owner_statement": record["owner_statement"],
+    }
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("timezone-less" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_statement_mismatch_blocks(tmp_path):
+    """The authorization block's owner_statement must match the signed statement."""
+    record = _license_record()
+    # Tamper with the unsigned authorization-block statement only.
+    record["authorization"]["owner_statement"] = "I approve something else entirely."
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", KEY, "community", vl.SCOPE_YAML)
+    assert not ok
+    assert any("owner_statement" in p.lower() for p in problems)
+
+
+def test_verify_owner_approval_env_var_key_source(monkeypatch, tmp_path):
+    """The LICENSE_APPROVAL_SIGNING_KEY env var provides the verification key."""
+    monkeypatch.setenv("LICENSE_APPROVAL_SIGNING_KEY", KEY.decode("utf-8"))
+    record = _license_record()
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", None, "community", vl.SCOPE_YAML)
+    assert ok, problems
+
+
+def test_verify_owner_approval_env_var_key_file_source(monkeypatch, tmp_path):
+    """The LICENSE_APPROVAL_SIGNING_KEY_FILE env var provides the key file path."""
+    key_file = tmp_path / "env_key"
+    key_file.write_bytes(KEY)
+    monkeypatch.setenv("LICENSE_APPROVAL_SIGNING_KEY_FILE", str(key_file))
+    record = _license_record()
+    tmp_path.joinpath("approval.yaml").write_text(
+        yaml.safe_dump({"active": record}, sort_keys=False), encoding="utf-8")
+    ok, problems = vl.verify_owner_approval(
+        tmp_path / "approval.yaml", None, "community", vl.SCOPE_YAML)
+    assert ok, problems
 
 
 def test_json_output(monkeypatch, capsys):
