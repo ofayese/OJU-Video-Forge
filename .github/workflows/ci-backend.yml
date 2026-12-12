@@ -78,7 +78,7 @@ jobs:
           # pending. No owner signing key is required. Produces a machine-
           # readable compliance report and flags stale dependency/license
           # inventory information.
-          python scripts/validate_licenses.py --advisory --json > "$RUNNER_TEMP/licensing-report.json" || true
+          python scripts/validate_licenses.py --advisory --json > "$RUNNER_TEMP/licensing-report.json"
           cat "$RUNNER_TEMP/licensing-report.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

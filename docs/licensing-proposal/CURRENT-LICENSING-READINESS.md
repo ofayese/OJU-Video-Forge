@@ -17,24 +17,24 @@ This matrix reconciles the dependency versions actually pinned in the committed 
 | curated-tokenizers | 0.0.10 | 0.0.10 (MIT verified) | Evidence matches lockfile | **VERIFIED_FOR_PROPOSED_USE** |
 | srsly | 3.0.1 | 2.5.6 | Evidence for 2.5.6 only | **VERIFICATION_REQUIRED** — lockfile advanced to 3.0.1 |
 | rfc3986 | 2.0.0 | 1.5.0 | Evidence for 1.5.0 only | **VERIFICATION_REQUIRED** — lockfile advanced to 2.0.0 |
-| torch | 2.5.1+cpu | 2.5.1+cpu (BSD-3-Clause) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| torch | 2.15.0+cpu | 2.5.1+cpu (BSD-3-Clause) | Evidence for 2.5.1+cpu only | **VERIFICATION_REQUIRED** — lockfile advanced to 2.15.0+cpu |
 | faster-whisper | 1.2.1 | 1.2.1 (MIT) | Matches MODEL-LICENSES | **VERIFIED_FOR_PROPOSED_USE** |
 | onnxruntime | 1.32.0 | 1.20.1 (MIT) | Evidence for 1.20.1 only | **VERIFICATION_REQUIRED** — lockfile advanced to 1.32.0 |
-| transformers | 4.48.3 | 4.48.3 (Apache-2.0) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| ctranslate2 | 4.9.1 | 4.9.1 (MIT) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| transformers | 5.26.0 | 4.48.3 (Apache-2.0) | Evidence for 4.48.3 only | **VERIFICATION_REQUIRED** — lockfile advanced to 5.26.0 |
+| ctranslate2 | 4.9.2 | 4.9.1 (MIT) | Evidence for 4.9.1 only | **VERIFICATION_REQUIRED** — lockfile advanced to 4.9.2 |
 | tokenizers | 0.23.3 | 0.20.3 (Apache-2.0) | Evidence for 0.20.3 only | **VERIFICATION_REQUIRED** — lockfile advanced to 0.23.3 |
-| sentencepiece | 0.2.0 | 0.2.0 (Apache-2.0) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| sentencepiece | — | 0.2.0 (Apache-2.0) | Not present in the audited Python lockfiles | Historical notice entry only; not a verified current dependency |
 | numpy | 2.4.6 | 2.4.6 (BSD-3-Clause) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| scipy | 1.14.1 | 1.14.1 (BSD-3-Clause) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| scipy | — | 1.14.1 (BSD-3-Clause) | Not present in the audited Python lockfiles | Historical notice entry only; not a verified current dependency |
 | pyyaml | 6.0.4 | 6.0.2 (MIT) | Evidence for 6.0.2 only | **VERIFICATION_REQUIRED** — lockfile advanced to 6.0.4 |
-| huggingface-hub | 2.5.0 | 2.5.0 (Apache-2.0) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| huggingface-hub | 2.6.0 | 2.5.0 (Apache-2.0) | Evidence for 2.5.0 only | **VERIFICATION_REQUIRED** — lockfile advanced to 2.6.0 |
 | kokoro | 0.9.4 | 0.9.x (Apache-2.0) | Matches MODEL-LICENSES | **VERIFIED_FOR_PROPOSED_USE** |
-| spacy | 3.8.7 | 3.8.7 (MIT) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| spacy-transformers | 1.3.0 | 1.3.0 (MIT) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| misaki | 0.1.0 | 0.1.0 (MIT) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| spacy | 3.8.18 | 3.8.7 (MIT) | Evidence for 3.8.7 only | **VERIFICATION_REQUIRED** — lockfile advanced to 3.8.18 |
+| spacy-transformers | — | 1.3.0 (MIT) | Not present in the audited Python lockfiles | Historical notice entry only; not a verified current dependency |
+| misaki | 0.9.4 | 0.1.0 (MIT) | Evidence for 0.1.0 only | **VERIFICATION_REQUIRED** — lockfile advanced to 0.9.4 |
 | aiohttp | 3.14.5 | 3.14.5 (Apache-2.0) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| soundfile | 0.13.1 | 0.13.1 (BSD-3-Clause) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
-| librosa | 0.10.2 | 0.10.2 (BSD-3-Clause) | Matches THIRD-PARTY-NOTICES | **VERIFIED_FOR_PROPOSED_USE** |
+| soundfile | 0.14.0 | 0.13.1 (BSD-3-Clause) | Evidence for 0.13.1 only | **VERIFICATION_REQUIRED** — lockfile advanced to 0.14.0 |
+| librosa | — | 0.10.2 (BSD-3-Clause) | Not present in the audited Python lockfiles | Historical notice entry only; not a verified current dependency |
 
 *Note: `requirements.lock.txt` and `requirements-narration.lock.txt` were not fully parsed in this audit; the table above reflects `requirements-narration-tts.lock.txt` plus cross-referenced THIRD-PARTY-NOTICES.draft.md. A full `requirements.lock.txt` reconciliation is recommended before release.*
 
