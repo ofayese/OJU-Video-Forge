@@ -44,13 +44,10 @@ This matrix reconciles the dependency versions actually pinned in the committed 
 
 | Package | package.json | Lockfile | Documented version | Disposition |
 |---------|-------------|----------|-------------------|-------------|
-| vite | ^8.4.1 | 6.3.0 | 6.3.0 (MIT) | **VERIFIED_FOR_PROPOSED_USE** |
+| vite | ^8.4.1 | 8.4.1 | 6.3.0 (MIT) | **VERIFICATION_REQUIRED** — lockfile advanced to 8.4.1 |
 | @vitejs/plugin-react | ^6.3.1 | 6.3.1 | 6.3.0 | **VERIFICATION_REQUIRED** — lockfile advanced to 6.3.1 |
-| react | 19.0.0 | — | 19.0.0 (MIT) | **VERIFIED_FOR_PROPOSED_USE** |
-| typescript | 5.7.2 | — | 5.7.2 (Apache-2.0) | **VERIFIED_FOR_PROPOSED_USE** |
-| react-router | 7.1.0 | — | 7.1.0 (MIT) | **VERIFIED_FOR_PROPOSED_USE** |
-| tailwindcss | 3.4.0 | — | 3.4.0 (MIT) | **VERIFIED_FOR_PROPOSED_USE** |
-| zod | 3.24.1 | — | 3.24.1 (MIT) | **VERIFIED_FOR_PROPOSED_USE** |
+| react | ^19.0.0 | 19.3.1 | 19.0.0 (MIT) | **VERIFICATION_REQUIRED** — lockfile advanced to 19.3.1 |
+| typescript | ^7.0.2 | 7.0.2 | 5.7.2 (Apache-2.0) | **VERIFICATION_REQUIRED** — lockfile advanced to 7.0.2 |
 
 *Note: `frontend/package-lock.json` was partially parsed; a full frontend reconciliation is recommended before release.*
 
