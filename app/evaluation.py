@@ -14,11 +14,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .inference_coordination import require_active_inference_lease
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,11 @@ class TestCase:
             raise ValueError("min_length_must_not_be_negative")
         if self.max_length < self.min_length:
             raise ValueError("max_length_must_not_be_less_than_min_length")
+        if self.required_format is not None and self.required_format not in {
+            "json",
+            "markdown",
+        }:
+            raise ValueError("required_format_must_be_json_markdown_or_none")
 
 
 @dataclass(frozen=True)
@@ -179,6 +185,38 @@ class EvaluationReport:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
 
 
+def _strip_markdown_code_fence(response: str) -> str:
+    """Remove enclosing markdown code fences from a response if present.
+
+    Strips a single leading `` ```json `` or `` ``` `` fence and a single
+    trailing `` ``` `` fence. Inner content is returned unchanged.
+    """
+    text = response.strip()
+    if text.startswith("```json"):
+        text = text[len("```json") :].lstrip("\n")
+    elif text.startswith("```"):
+        text = text[len("```") :].lstrip("\n")
+    if text.endswith("```"):
+        text = text[: -len("```")].rstrip("\n")
+    return text.strip()
+
+
+def _count_json_content_words(parsed: Any) -> int:
+    """Count words in all string values of a parsed JSON object.
+
+    Structural tokens (braces, brackets, quotes, colons, commas) and key
+    names are not counted, so equivalent payloads with different indentation
+    or serialization whitespace produce the same count.
+    """
+    if isinstance(parsed, str):
+        return len(parsed.split())
+    if isinstance(parsed, dict):
+        return sum(_count_json_content_words(v) for v in parsed.values())
+    if isinstance(parsed, list):
+        return sum(_count_json_content_words(item) for item in parsed)
+    return 0
+
+
 def score_rules(response: str, test_case: TestCase) -> RuleScore:
     """Apply deterministic rule-based checks to a response.
 
@@ -189,8 +227,23 @@ def score_rules(response: str, test_case: TestCase) -> RuleScore:
     - format: 1.0 if required_format is None or response matches, 0.0 otherwise
     """
     response_lower = response.lower()
-    words = response.split()
-    word_count = len(words)
+
+    format_score = 1.0
+    word_count = len(response.split())
+
+    if test_case.required_format == "json":
+        cleaned = _strip_markdown_code_fence(response)
+        try:
+            parsed = json.loads(cleaned)
+            # Measure content words, not serialization whitespace or syntax.
+            word_count = _count_json_content_words(parsed)
+        except (json.JSONDecodeError, ValueError):
+            format_score = 0.0
+            word_count = len(response.split())
+    elif test_case.required_format == "markdown":
+        cleaned = _strip_markdown_code_fence(response)
+        if not any(line.startswith("#") for line in cleaned.splitlines()):
+            format_score = 0.0
 
     length_score = 1.0 if test_case.min_length <= word_count <= test_case.max_length else 0.0
 
@@ -205,16 +258,6 @@ def score_rules(response: str, test_case: TestCase) -> RuleScore:
 
     forbidden_found = [t for t in test_case.forbidden_terms if t.lower() in response_lower]
     forbidden_score = 0.0 if forbidden_found else 1.0
-
-    format_score = 1.0
-    if test_case.required_format == "json":
-        try:
-            json.loads(response)
-        except (json.JSONDecodeError, ValueError):
-            format_score = 0.0
-    elif test_case.required_format == "markdown":
-        if not any(line.startswith("#") for line in response.splitlines()):
-            format_score = 0.0
 
     combined = (
         length_score + keyword_score + forbidden_score + format_score
@@ -241,9 +284,14 @@ def llm_judge(
 ) -> JudgeScore | None:
     """Use the same local model to grade response quality (1-5).
 
-    Returns None if scoring cannot be performed (e.g. invalid JSON from model).
+    Returns None if scoring cannot be performed (e.g. invalid JSON from model,
+    empty choices, missing content, or inference admission failure).
     This is opt-in: callers must explicitly pass a client and model_id.
     """
+    # Every actual local inference request must satisfy resource admission
+    # and hold an active inference lease. Fail closed if no lease context.
+    require_active_inference_lease()
+
     system_prompt = """\
 You are an impartial quality evaluator. Rate the following response on a scale of 1-5.
 
@@ -274,21 +322,35 @@ Respond ONLY with valid JSON (no code fences):
     except Exception:
         return None
 
-    raw = (result.choices[0].message.content or "").strip()
-    raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        choice = result.choices[0]
+    except (IndexError, AttributeError, TypeError):
+        # Empty or missing choices: cannot score, fail closed.
+        return None
+
+    message = getattr(choice, "message", None)
+    raw = (getattr(message, "content", None) or "").strip() if message else ""
+    if not raw:
+        return None
+
+    raw = _strip_markdown_code_fence(raw)
 
     try:
         parsed = json.loads(raw)
-        score = int(parsed.get("score", 3))
-        score = max(1, min(5, score))
-        return JudgeScore(score=score, reasoning=str(parsed.get("reasoning", "")), enabled=True)
-    except (json.JSONDecodeError, ValueError, TypeError, AttributeError):
-        numbers = re.findall(r"\b([1-5])\b", raw)
-        return JudgeScore(
-            score=int(numbers[0]) if numbers else 3,
-            reasoning=raw,
-            enabled=True,
-        )
+    except (json.JSONDecodeError, ValueError):
+        return None
+
+    score = parsed.get("score")
+    if not isinstance(score, int) or isinstance(score, bool):
+        return None
+    if score < 1 or score > 5:
+        return None
+
+    reasoning = parsed.get("reasoning", "")
+    if not isinstance(reasoning, str):
+        reasoning = str(reasoning)
+
+    return JudgeScore(score=score, reasoning=reasoning, enabled=True)
 
 
 def run_agent(
@@ -297,17 +359,34 @@ def run_agent(
     system_prompt: str,
     user_input: str,
 ) -> str:
-    """Run a single agent call and return the response text."""
-    result = client.chat.completions.create(
-        model=model_id,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_input},
-        ],
-        temperature=0.7,
-        max_tokens=512,
-    )
-    return (result.choices[0].message.content or "").strip()
+    """Run a single agent call and return the response text.
+
+    Requires an active inference lease; fail closed if admission cannot be
+    confirmed. Returns empty string on missing/empty choices.
+    """
+    require_active_inference_lease()
+
+    try:
+        result = client.chat.completions.create(
+            model=model_id,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_input},
+            ],
+            temperature=0.7,
+            max_tokens=512,
+        )
+    except Exception:
+        return ""
+
+    try:
+        choice = result.choices[0]
+    except (IndexError, AttributeError, TypeError):
+        return ""
+
+    message = getattr(choice, "message", None)
+    content = getattr(message, "content", None) if message else None
+    return (content or "").strip()
 
 
 def evaluate_variant(
