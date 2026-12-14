@@ -227,14 +227,16 @@ The `scripts/validate_licenses.py` tool (proposed) will:
 
 | Item | Status | Action |
 |------|--------|--------|
-| spacy-curated-transformers license | Unknown | Verify upstream |
-| curated-transformers license | Unknown | Verify upstream |
-| curated-tokenizers license | Unknown | Verify upstream |
 | kokoro voice pack licenses | Unknown | Audit each pack |
 | Wan 2.2 model license | Unknown | Verify upstream |
 | faster-whisper-base/small model license | MIT (assumed) | Verify upstream |
+| spacy-curated-transformers | 2.1.2 (lockfile); MIT verified only for 0.3.1 | Re-verify license for 2.1.2; VERIFICATION_REQUIRED |
+| curated-transformers | 2.0.1 (lockfile); MIT verified only for 0.1.1 | Re-verify license for 2.0.1; VERIFICATION_REQUIRED |
+| srsly | 3.0.1 (lockfile) | Re-verify license for 3.0.1; VERIFICATION_REQUIRED |
+| rfc3986 | 2.0.0 (lockfile) | Re-verify license for 2.0.0; VERIFICATION_REQUIRED |
 
 **Unknown licenses = NOT APPROVED for community distribution.**
+
 
 ---
 DRAFT — NOT APPROVED — NOT EFFECTIVE

@@ -73,18 +73,15 @@ This document inventories AI model weights used by or configured in OJU Video Fo
 
 | Model | Publisher | Repository | Revision | SHA-256 | License | Commercial Use | Redistribution | Fine-tuning | Status |
 |-------|-----------|------------|----------|---------|---------|----------------|----------------|-------------|--------|
-| spacy-curated-transformers | Explosion AI | github.com/explosion/spacy-curated-transformers | 0.3.1 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
-| curated-transformers | Explosion AI | github.com/explosion/curated-transformers | 0.1.1 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
+| spacy-curated-transformers | Explosion AI | github.com/explosion/spacy-curated-transformers | 2.1.2 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT (verified for 0.3.1; re-verify for 2.1.2) | ✅* | ✅* | ✅* | VERIFICATION_REQUIRED |
+| curated-transformers | Explosion AI | github.com/explosion/curated-transformers | 2.0.1 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT (verified for 0.1.1; re-verify for 2.0.1) | ✅* | ✅* | ✅* | VERIFICATION_REQUIRED |
 | curated-tokenizers | Explosion AI | github.com/explosion/curated-tokenizers | 0.0.10 (pinned in requirements-narration-tts.lock.txt) | (per wheel) | MIT | ✅ | ✅ | ✅ | APPROVED (verified) |
 
-**Notes**: These are **software package licenses (MIT)**, not model-weight licenses. Verified against PyPI and the upstream GitHub repositories:
-- `spacy-curated-transformers` 0.3.1: pypi.org/project/spacy-curated-transformers/ — License: MIT; setup.cfg `license = MIT`, `license_file = LICENSE`; github.com/explosion/spacy-curated-transformers
-- `curated-transformers` 0.1.1: pypi.org/project/curated-transformers/ — License: MIT; github.com/explosion/curated-transformers LICENSE = MIT
-- `curated-tokenizers` 0.0.10: pypi.org/project/curated-tokenizers/ — License: MIT (PyPI); github.com/explosion/curated-tokenizers
+**Notes**: These are **software package licenses**, not model-weight licenses. The `spacy-curated-transformers` and `curated-transformers` entries carry asterisks because the MIT license evidence on file was verified against older PyPI versions (0.3.1 and 0.1.1 respectively); the lockfile now pins 2.1.2 and 2.0.1, so re-verification is required before treating them as cleared. `curated-tokenizers` 0.0.10 matches the verified version.
 
-All three are authored by Explosion AI (contact@explosion.ai). The transformer model weights loaded at runtime by these packages are separately licensed and are not covered by the package MIT license. Package redistribution obligations: retain the MIT copyright notice and permission notice in all copies or substantial portions.
+Package redistribution obligations: retain the MIT copyright notice and permission notice in all copies or substantial portions. The transformer model weights loaded at runtime by these packages are separately licensed and are not covered by the package license.
 
-**Status rationale**: Previously marked PENDING_VERIFICATION / NOT_APPROVED due to unknown license. Verified as MIT against official PyPI and GitHub sources on 2026-12-10. Technical verification complete; owner sign-off still required via decision matrix item 8 before any commercial distribution.
+**Status rationale**: `curated-tokenizers` 0.0.10 verified as MIT against PyPI and GitHub on 2026-12-10. `spacy-curated-transformers` and `curated-transformers` verified as MIT against older versions on 2026-12-10; lockfile now pins newer versions requiring re-verification. Owner sign-off still required via decision matrix item 8 before any commercial distribution.
 
 ## 2. License Classification
 
