@@ -44,10 +44,7 @@ class TestCase:
             raise ValueError("min_length_must_not_be_negative")
         if self.max_length < self.min_length:
             raise ValueError("max_length_must_not_be_less_than_min_length")
-        if self.required_format is not None and self.required_format not in {
-            "json",
-            "markdown",
-        }:
+        if self.required_format not in (None, "json", "markdown"):
             raise ValueError("required_format_must_be_json_markdown_or_none")
 
 
@@ -237,7 +234,7 @@ def score_rules(response: str, test_case: TestCase) -> RuleScore:
             parsed = json.loads(cleaned)
             # Measure content words, not serialization whitespace or syntax.
             word_count = _count_json_content_words(parsed)
-        except (json.JSONDecodeError, ValueError):
+        except json.JSONDecodeError:
             format_score = 0.0
             word_count = len(response.split())
     elif test_case.required_format == "markdown":
@@ -337,10 +334,13 @@ Respond ONLY with valid JSON (no code fences):
 
     try:
         parsed = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
+    except ValueError:
         return None
 
-    score = parsed.get("score")
+    if not isinstance(parsed, dict) or "score" not in parsed:
+        return None
+
+    score = parsed["score"]
     if not isinstance(score, int) or isinstance(score, bool):
         return None
     if score < 1 or score > 5:
